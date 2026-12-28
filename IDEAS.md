@@ -9,11 +9,7 @@ _None._
 
 ## Ready to Implement
 
-- Drag-and-drop play on desktop: drag a hand card onto the table, highlight every legal capture/build/add target as you drag, drop on a target to play that action, and drop on empty space to trail (or open the option list).
-- Mobile action sheet and sticky dock: on narrow screens show the selected card's actions as stacked full-width buttons instead of a sideways-scrolling strip, and pin the action panel and hand to the bottom of the viewport so there is no scrolling or reaching to play.
-- Contextual controls help: show subtle 1–4 badges on hand cards and Enter/Esc hints on actions when keyboard input is detected (hiding them for touch/mouse users), plus a ? button/shortcut that opens a compact controls and gestures cheat sheet.
-- Installable offline PWA: add a web app manifest, home-screen icons and a service worker so the game can be installed to a phone or desktop, launches without browser chrome, and works offline with saved matches.
-- New game guard: when a match is in progress, ask for confirmation before abandoning it (Keep playing / Start new game) so a stray tap near the header never wipes a saved game.
+_None._
 
 ## Needs fleshing out
 
@@ -38,6 +34,11 @@ _None._
 
 ## Archive / Implemented
 
+- New game guard: when a match is in progress, ask for confirmation before abandoning it (Keep playing / Start new game) so a stray tap near the header never wipes a saved game.
+- Installable offline PWA: add a web app manifest, home-screen icons and a service worker so the game can be installed to a phone or desktop, launches without browser chrome, and works offline with saved matches.
+- Contextual controls help: show subtle 1–4 badges on hand cards and Enter/Esc hints on actions when keyboard input is detected (hiding them for touch/mouse users), plus a ? button/shortcut that opens a compact controls and gestures cheat sheet.
+- Mobile action sheet and sticky dock: on narrow screens show the selected card's actions as stacked full-width buttons instead of a sideways-scrolling strip, and pin the action panel and hand to the bottom of the viewport so there is no scrolling or reaching to play.
+- Drag-and-drop play on desktop: drag a hand card onto the table, highlight every legal capture/build/add target as you drag, drop on a target to play that action, and drop on empty space to trail (or open the option list).
 - Auto-save and resume: persist the current match, bot difficulty and sound/mute preferences locally so a refresh or phone lock returns straight to the same table with a brief 'Match restored' toast.
 - Snappier input and keyboard shortcuts: immediate pressed/lifted states for cards and buttons, keys 1–4 to pick a hand card, Enter for the selected action and Esc to cancel, with a visible focus ring for keyboard play.
 - Smarter bot pacing: skip the full pause when the bot has only one legal play, vary the pause slightly so it feels human, and show a small thinking/shuffle animation during the wait.
