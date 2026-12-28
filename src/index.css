@@ -1,0 +1,174 @@
+@import "tailwindcss";
+
+/* Mali — hand-printed font by The Mali Project Authors (Cadson Demak),
+   SIL Open Font License 1.1 (see public/fonts/OFL.txt). Self-hosted so the
+   game works offline. */
+@font-face {
+  font-family: "Mali";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/mali-400.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Mali";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/mali-700.woff2") format("woff2");
+}
+
+@theme {
+  --font-sans: "Trebuchet MS", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  --font-hand: "Mali", "Segoe Print", "Bradley Hand", "Comic Sans MS", cursive;
+
+  /* Solid hand-printed palette: warm paper and ink, a painted blue table, and
+     three loud print colours (vermilion, mustard, teal). */
+  --color-ink: #202a35;
+  --color-paper: #f1e7d0;
+  --color-cream: #fbf4e4;
+  --color-line: #d8ccb4;
+  --color-muted: #56626f;
+  --color-sky: #dce6f2;
+  --color-tableblue: #2f5d8c;
+  --color-vermilion: #d3452a;
+  --color-mustard: #f2b33d;
+  --color-teal: #176c77;
+}
+
+:root {
+  color-scheme: light;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+button:not(:disabled) {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+}
+
+/* Immediate pressed feedback for every button; cards and actions also nudge
+   or scale in their own components. */
+button:not(:disabled):active {
+  filter: brightness(0.94);
+}
+
+/* Bot thinking indicator: three little cards shuffling while it chooses. */
+@keyframes thinking-card {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-8deg);
+    opacity: 0.55;
+  }
+  50% {
+    transform: translateY(-2px) rotate(6deg);
+    opacity: 1;
+  }
+}
+
+.thinking-cards {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.thinking-card {
+  display: inline-block;
+  width: 6px;
+  height: 9px;
+  border: 1.5px solid var(--color-ink);
+  background-color: var(--color-teal);
+  animation: thinking-card 0.9s ease-in-out infinite;
+}
+
+.thinking-card:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.thinking-card:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+/* Brief hand-printed toast when the auto-saved match is restored. */
+@keyframes toast-pop {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.toast-pop {
+  animation: toast-pop 180ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thinking-card {
+    animation: none;
+  }
+
+  .toast-pop {
+    animation: none;
+  }
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-vermilion);
+  outline-offset: 2px;
+}
+
+.on-ink :focus-visible {
+  outline-color: var(--color-mustard);
+}
+
+/* Inked panels: thick, slightly uneven solid borders with square corners. */
+.inked {
+  border: 3px solid var(--color-ink);
+  border-width: 3px 4px 4px 3px;
+}
+
+.inked-thin {
+  border: 2px solid var(--color-ink);
+  border-width: 2px 3px 3px 2px;
+}
+
+/* Slim ink scrollbars: WebKit pseudo-elements for Chromium/Safari, standard
+   properties only for Firefox (which ignores the pseudo-elements). */
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: var(--color-ink);
+}
+
+@supports (-moz-appearance: none) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-ink) transparent;
+  }
+}

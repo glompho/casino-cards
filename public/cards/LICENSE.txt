@@ -1,0 +1,105 @@
+PLAYING CARD SVG ASSETS - SOURCE AND LICENSE
+=============================================
+
+Contents: 53 files - 52 card faces + 1 card back (back.svg).
+All files are standalone SVG images intended for use in <img> tags.
+
+Artwork: "Vector Playing Cards" version 1.3 by Byron Knoll
+------------------------------------------------------------
+License: PUBLIC DOMAIN.
+
+The author released the entire deck into the public domain. From the
+project page: "These images are released into the public domain -
+attribution is appreciated but not required." No attribution is legally
+required; credit is given here as a courtesy.
+
+Original project (archived):
+  https://code.google.com/archive/p/vector-playing-cards/
+  https://code.google.com/archive/p/vector-playing-cards/downloads
+Author's page:
+  http://www.byronknoll.com/projects.html
+  http://byronknoll.blogspot.com/2011/03/vector-playing-cards.html
+
+Source archive used for the 52 card faces:
+  https://storage.googleapis.com/google-code-archive-downloads/v2/code.google.com/vector-playing-cards/SVG-cards-1.3.zip
+  (also mirrored at http://byronknoll.com/SVG-cards-1.3.zip)
+  Size:   3,744,483 bytes
+  SHA-256: B82309C8D82E198C2002B9B72A31DE807A581386D2134A88199AC121C3D178E3
+
+Card back (back.svg):
+  Source: https://github.com/MattCain/svg-playing-cards
+          commit c3613314443274a3dc0ee6a1f33262c0ed08ae1f, file imgs/back.svg
+  That file is Byron Knoll's original card-back SVG (its Inkscape export
+  metadata and comment point to code.google.com/p/vector-playing-cards/),
+  republished in a repository that is MIT licensed (Copyright (c) 2015
+  Matt Cain). The artwork itself is Byron Knoll's public-domain work.
+  Knoll's downloadable zip archives do not include the back, which is why
+  it was taken from this mirror.
+
+  MIT License (applies to Matt Cain's repository):
+  -------------------------------------------------
+  The MIT License (MIT)
+
+  Copyright (c) 2015 Matt Cain
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+
+Changes made for this project
+-----------------------------
+1. Renamed. The archive's "ace_of_spades.svg", "2_of_spades.svg", ...,
+   "king_of_hearts2.svg" became "AS.svg", "2S.svg", ..., "KH.svg".
+2. Face cards. Byron Knoll's archive ships two versions of every jack,
+   queen and king: a small placeholder (a large suit symbol, e.g.
+   "jack_of_clubs.svg", ~12 KB) and the real court-card illustration
+   (e.g. "jack_of_clubs2.svg"). The illustrated "*2.svg" versions were used.
+3. Size optimization. Every file was processed with SVGO 3.3.5
+   (preset-default, floatPrecision 0, multipass) as a one-off build step;
+   SVGO was NOT added as a project dependency. This rounds path coordinates
+   to whole units (the viewBox is 167 x 243), removes Inkscape/editor
+   metadata, and normalizes every file to width="223" height="324"
+   viewBox="0 0 167 243". The deck went from about 6.3 MB to 1.42 MB.
+   Original vs. optimized renders were compared side by side in Chrome at
+   up to 3x zoom; no visible differences were found.
+4. No artwork was redrawn, recolored or otherwise edited.
+
+Naming convention
+-----------------
+  <rank><suit>.svg   rank first, then suit letter, both upper-case.
+  Ranks: A, 2, 3, 4, 5, 6, 7, 8, 9, T (ten), J, Q, K
+  Suits: S (spades), H (hearts), D (diamonds), C (clubs)
+  Tens use "T": TS.svg, TH.svg, TD.svg, TC.svg  (not "10S.svg").
+  Examples: AS.svg, KD.svg, 7H.svg, QC.svg, TS.svg
+  Card back: back.svg
+
+File sizes
+----------
+  Total: 1,424,591 bytes for 53 SVGs (largest: KC.svg 201,755 bytes,
+  QC.svg 184,521 bytes; every other card is under 140 KB).
+  The two king/queen of clubs cards remain slightly above the ~150 KB
+  guideline because of the density of the original club-suit court artwork
+  (they were 1,135,499 and 1,116,945 bytes before optimization).
+
+Rendering notes
+---------------
+  - The corner rank indices are live SVG <text> elements using Arial with
+    a Bitstream Vera Sans fallback, exactly as in the source deck. They
+    render with system fonts; no external resources are referenced.
+  - AC.svg, AD.svg and AH.svg reference internal gradients (href="#a" etc.);
+    back.svg uses an internal <pattern>. Everything is self-contained.
+  - No scripts, external images, data URIs or web fonts are present.

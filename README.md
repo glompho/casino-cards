@@ -1,0 +1,177 @@
+# Casino (Cassino)
+
+A browser implementation of **Royal Casino** (Cassino), the classic two-player "fishing" card game with captures, builds and sweeps, played with a numerical value for every card. In hand: 2–10 pips, J 11, Q 12, K 13, A 14, 2♠ 15, 10♦ 16. On the table: A 1, 2♠ 2, 10♦ 10, everything else face value. A card you play keeps its in-hand value for the whole play; only once trailed does it become worth its table value. Play solo against a built-in bot; the first player to 21 points wins the match.
+
+## Features
+
+- Complete two-player Royal Casino rules: value-based captures (a played ace is 14, 2♠ 15, 10♦ 16; loose cards use table values), single and multiple builds with any cards (a played ace counts 14 in a build, not 1), adding to and raising builds up to 16, trailing, reservations, sweeps, the residue and hand scoring.
+- Solo play against a heuristic bot that only sees its own hand and public information.
+- A legal-play chooser: click a card in your hand and pick from the legal options, each with a plain-English description; the highlighted option previews the table cards it touches. On touch screens the first tap on an action only arms it (`tap again` or the clear **Play** button commits), so mis-taps don't cost a turn. Keyboard players can use `1`–`4` to pick a hand card, `Enter` to play the highlighted option and `Esc` to cancel. Hand cards with any non-trail play sit in a mustard frame, and capture counts list only the cards taken from the table (not the card played). The action area keeps a fixed height (a dashed slot when nothing is selected), so selecting and deselecting a card never shifts the table or hand.
+- Auto-save and resume: the current match is saved in `localStorage` after every move; reloading or returning to the tab restores the same table with a brief "Match restored" toast. "New game" starts fresh and replaces the save.
+- Bot pacing: the bot waits a human-feeling 600–950 ms in open positions, only about 220 ms when it has a single legal play, and shows a little shuffling-card indicator while it thinks.
+- Scoring hints on every face-up card: aces, 10♦ and 2♠ carry a vermilion `+1` / `+2` badge, every spade carries a mustard `♠` badge (builds summarise their hidden cards with the same chips), and a small legend in the player dock explains both.
+- Fast on crowded tables: option generation is bounded (up to 20 captures, 10 builds and 14 adds per hand card, strongest first) so a table piled with low cards cannot freeze the game.
+- Live table showing loose cards, builds (with owner and value), captured piles, sweep counts, stock size and whose turn it is.
+- Per-hand score summary, match score and a built-in Rules dialog.
+- A hand-printed look instead of a stock UI: flat solid colours (warm paper, navy ink, a painted blue table, vermilion / mustard / teal highlights), thick uneven ink borders, square corners, zero shadows or gradients, handwritten headings and labels, and small squiggle accents.
+- All rules live in plain TypeScript with no React dependency and are shared by the UI, the bot and the tests.
+
+## Quick start
+
+Requires **Node.js 20.19 or newer** (developed on Node 24).
+
+```bash
+npm install
+npm run dev       # http://localhost:5173
+npm run lint      # Biome lint (TypeScript + React hooks rules)
+npm test          # rules and flow test suites
+npm run build     # type-check (tsc --noEmit) + production build to dist/
+npm run verify    # lint + build + tests
+npm run preview   # serve the production build
+```
+
+Append `?fast=1` to the URL (for example `http://localhost:5173/?fast=1`) to shorten the bot's thinking pause to 40 ms. This is intended for automated playtesting.
+
+## Deploying to GitHub Pages
+
+The game is a fully static site — no server-side code, API or database. `dist/` can be served by any static host, including GitHub Pages.
+
+The included workflow (`.github/workflows/deploy.yml`) lints, tests, builds and deploys on every push to `main` or `master`:
+
+1. Create a GitHub repository (public on the free plan) and push this project to it.
+2. In the repository, open **Settings → Pages** and set **Build and deployment → Source** to **GitHub Actions**.
+3. Push to `main` (or run the workflow manually from the **Actions** tab). The deploy job prints the published URL: `https://<owner>.github.io/<repo>/`.
+
+Asset paths adapt automatically: `vite.config.ts` reads the repository name from `GITHUB_REPOSITORY` in Actions and sets Vite's `base` to `/<repo>/` for project pages. A user/organisation site (`<owner>.github.io`) stays at `/`.
+
+- **Custom domain:** set a repository variable `VITE_BASE_PATH` to `/` (under **Settings → Secrets and variables → Actions → Variables**) and add the domain in Pages settings.
+- **Manual build for a project page:** set `VITE_BASE_PATH=/<repo>/` for the build, e.g. `VITE_BASE_PATH=/Casino-Cards/ npm run build` (PowerShell: `$env:VITE_BASE_PATH='/Casino-Cards/'; npm run build`), then publish the contents of `dist/` with your preferred static host or branch-based Pages setup.
+- Local `npm run dev`, `npm run build` and `npm run preview` keep using `/`; only the GitHub Actions build derives a repository subpath automatically.
+
+## How to play
+
+The full rules are in the in-app **Rules** dialog. In brief:
+
+- **Deal.** A fresh 52-card deck each hand. Both players get 4 cards and 4 cards go face up to the table. When both hands are empty, 4 more are dealt to each (nothing more to the table) until the deck is empty: six deals, 24 cards each plus the 4 initial table cards. The non-dealer leads, and the deal alternates each hand.
+- **Cards.** In hand: 2–10 are worth their number, J 11, Q 12, K 13, **A 14**, **2♠ 15**, **10♦ 16**. On the table (once trailed): **A 1**, **2♠ 2**, **10♦ 10**, everything else face value. A card played from hand keeps its in-hand value for the whole play — capturing, building, adding, raising — until it is trailed.
+- **Capture.** Your played card's value V takes any loose table cards that can be split into groups adding up to V (using table values), plus any builds worth V, all at once. A king (13) can take a 10+3, a queen+ace (12+1), another king, and more together. A played ace (14) takes 14-groups such as king+ace or queen+2 (never a lone table ace). A played 2♠ (15) takes 15-groups such as king+2, queen+3 or 9+6; a played 10♦ (16) takes 16-groups such as king+3, queen+4 or 9+7. On the table, 2♠ counts 2 and 10♦ counts 10 in any group. Taking less than you could is allowed.
+- **Build.** Any card may build. Combine your card with loose table cards into a *single* build (one group summing to V) or a *multiple* build (two or more groups each summing to V). The played card counts its in-hand value (ace 14, 2♠ 15, 10♦ 16); loose table cards count table values. So an ace cannot be used as a 1 in a build. V is 2–16, and you must hold a card of value V afterwards: 2–10 by number, J 11, Q 12, K 13, A 14, 2♠ 15, 10♦ 16. Only a card of value V can capture the build, and it takes the whole build. (10♦ can never start, join or raise a build, since there is no second 16-value card to reserve.)
+- **Add to a build.**
+  - *Add a group:* the played card (in-hand value) plus loose helpers (table values) form one or more new groups equal to the build's value. The build becomes multiple. A played ace is itself a 14-group; ace + loose ace makes a 15-group; ace + loose 2 makes a 16-group.
+  - *Raise:* on a single build only, add the played card's in-hand value (ace 14, 2♠ 15, 10♦ 16, K 13, Q 12, J 11, pips) to the build's value, up to 16, and hold a matching card. Loose cards may join as whole groups equal to the new value, and at most one existing single build worth the new value may be folded in (never a multiple build).
+- **Trail.** Play any card face up to the table without capturing or building; it is now worth its table value (ace 1, 2♠ 2, 10♦ 10). You may not trail if you were the last player to add to a build still on the table.
+- **Reservations.** After each of your plays you must still hold a matching card for every build you were the last to add to, or the play is illegal. Matching uses in-hand values: an ace covers any number of 14-builds, 2♠ any number of 15-builds, 10♦ any number of 16-builds, a king any number of 13-builds, and so on.
+- **End of the hand.** The last player to capture takes any cards left on the table. These are the *residue* and never count as a sweep.
+- **Scoring.** Most cards 3, most spades 1, each ace 1, 10♦ (Big Casino) 2, 2♠ (Little Casino) 1, each sweep 1. Ties for most cards or most spades score nothing for either player. That is 11 base points plus sweeps.
+- **Winning.** First to 21 or more wins. If both pass 21 in the same hand, the higher total wins; equal totals mean another hand is played.
+
+Reference: [Pagat's Royal Casino](https://www.pagat.com/fishing/royal_casino.html), based on the values used by [Card Commons Casino](https://play.jamesdamore.com/casino/) (J 11, Q 12, K 13, played ace 14), with house rules: 2♠ 15 and 10♦ 16 while played from hand, all three worth table value once trailed, and played cards using their in-hand value even in builds.
+
+## Rules notes and clarifications
+
+- **In-hand vs table values.** A played card always counts its in-hand value (ace 14, 2♠ 15, 10♦ 16) for the whole play: capturing, starting a build, adding a group, or raising. Loose table cards always count their table value (ace 1, 2♠ 2, 10♦ 10, J 11, Q 12, K 13). A played ace therefore cannot be used as a 1 in a build and cannot take a lone table ace; it becomes a 1 only when trailed.
+- **Rule 5.1 folding (raise).** A single build raised by a played card may fold in loose groups equal to the new value and at most one existing *single* build of the new value. A multiple build can never be folded in, a multiple build's value can never change, and at most one build can be folded per play. A raise with no folded extras stays single; the raised value cannot exceed 16.
+- **Rule 5.2 helpers (add a group).** Only the played card and loose table cards may be used, never a second build. The played card counts its in-hand value.
+- **Reservation timing.** The requirement is checked after every play, including captures and new builds that use up a matching card you were relying on.
+- **Residue.** Awarded at hand end only, and never scored as a sweep.
+
+## Project structure
+
+```
+.github/workflows/deploy.yml  GitHub Actions: verify, build and deploy dist/ to Pages
+public/cards/            53 card SVGs (52 faces + back.svg) and LICENSE.txt
+src/
+  App.tsx                Entry component: loading state, then the board
+  main.tsx, index.css    React bootstrap; Tailwind CSS v4 and table/felt styles
+  game/                  Pure TypeScript rules, no React
+    cards.ts             Deck, card ids, labels, asset names, values, SCORE_POINTS
+    types.ts             Play, Build, tables, state, summaries, constants
+    partitions.ts        Subset-sum/partition helpers and best-first card ordering
+    legal.ts             Capture/build/add/trail enumeration + validatePlay
+    apply.ts             applyPlayCore: applies one validated play (pure, no log text)
+    hand.ts              Deals, finishHand, scoreHandWithResidue, scoreHand, decideWinner, applyHandPlay, startNextHand
+    labels.ts            Human-readable option and log descriptions
+    bot.ts               buildBotView and the 1-ply heuristic chooseBotPlay
+    game.ts              boardgame.io adapter: phases, moves, turn order, endIf
+    testUtils.ts         Shared fixtures, seeded RNG and play keys for the Vitest suites
+  ui/
+    useGame.ts           Hook wrapping a local boardgame.io client, with auto-save/restore
+    persistence.ts       Versioned localStorage save/load helpers and boardgame.io SYNC restore
+    Board.tsx            Table, hand, legal-play chooser, keyboard shortcuts, bot timer/toast
+    MetaLine.tsx         Dealer badge, pile/sweeps line and bot thinking indicator
+    TablePieces.tsx      Loose table cards and build placards
+    OptionButton.tsx     One action button in the legal-play chooser (touch arm/commit)
+    HandRow.tsx          The player's hand cards, selection frames and key hints
+    CardView.tsx         PlayingCard and CardBack
+    Dialog.tsx           Shared modal shell for the rules and summary dialogs
+    RulesDialog.tsx      Full rules text
+    SummaryDialog.tsx    Per-hand score table and match result
+```
+
+### How it works
+
+- **Rules core.** `src/game/` has no React dependency. `partitions.ts` holds the subset-sum and partition helpers; `legal.ts` exports `validatePlay`, the exact `generateLegalPlays` and the bounded `generateLegalPlaysLimited`, which are the single source of truth for both the UI chooser and the bot. Runtime callers use the limited version: it returns every play on ordinary positions but caps each category per card on crowded tables, listing the strongest options first (ordered by a points/spades/cards heuristic) and flagging the result as truncated. `apply.ts` applies a validated play to the cards, table, piles and sweeps and returns `{ core, swept }`; `hand.ts` layers on dealing, hand completion, scoring, log wording and the boardgame.io moves.
+- **Shared helpers.** Value/scoring rules live in one place each: `handValue`/`tableValue`, scoring constants (`SCORE_POINTS`) and card points in `cards.ts`; build totals and "is this build multiple?" in `buildTotal`/`isMultipleBuild`; residue scoring in `scoreHandWithResidue`, shared by the hand finish and the bot's end-of-hand evaluation. The bot derives how many cards share each hand value from the deck itself, so value changes carry through automatically.
+- **boardgame.io adapter.** `game.ts` is deliberately thin. It defines two phases: `play` (one `play` move per turn, ordered by `playOrder`) and `handOver` (where `nextHand` rotates the dealer and starts a fresh hand). A game-level `endIf` ends the match once `winner` is set at 21+.
+- **Client.** The local boardgame.io client is created without a `playerID`, so moves are attributed to whoever's turn it is: seat 0 is always you, seat 1 is the bot.
+- **Auto-save.** `useGame.ts` subscribes to the client and saves a compact snapshot (no undo/redo history or transient client fields) to `localStorage` after every update. On startup `persistence.ts` validates the snapshot, discards corrupt or stale saves, and loads it into a fresh client through boardgame.io's internal `SYNC` action (the same one its debug Save/Restore uses), so later moves continue from the saved table. Private browsing or a full storage quota simply falls back to an unsaved in-memory match.
+- **Bot turn.** When boardgame.io reports that seat 1 is active, `Board.tsx` builds a view with `buildBotView`, checks how many legal plays exist, waits a paced delay (about 220 ms for a forced move, 600–950 ms in open positions, 40 ms with `?fast`), chooses a play with `chooseBotPlay` (reusing the only legal play when there is just one) and submits it through `client.moves.play`. A small shuffling-card indicator plays in the opponent strip while it waits, and is disabled under `prefers-reduced-motion`.
+
+## Testing
+
+```bash
+npm test
+```
+
+Vitest runs the suites in a few seconds:
+
+- `src/game/cards.test.ts` — deck, Royal hand/table values, scoring constants, card points, asset names and hand-value multiplicities.
+- `src/game/legal.test.ts` — captures including 14-, 15- and 16-groups, builds where the played card keeps its in-hand value, adds and raises up to the 16 ceiling (including the 5.1 folding clarifications), 15/16-build reservations, trailing, bounded generation on crowded tables and a legal, fast bot answer there.
+- `src/game/hand.test.ts` — hand scoring, residue, the 21-point match rule, dealing and hand flow.
+- `src/game/labels.test.ts` — chooser and action-log wording.
+- `src/game/bot.test.ts` — bot basics and the fairness of `buildBotView`.
+- `src/game/flow.test.ts` — complete matches to 21 through the real boardgame.io client using random legal moves, over 8 seeds.
+- `src/game/botflow.test.ts` — full bot-vs-random matches (bot wins at least 9 of 12) and bot-vs-bot matches (3 seeds) without dead ends.
+- `src/game/exhaustive.test.ts` — cross-checks `generateLegalPlays`, `validatePlay` and `applyPlayCore` against an independent brute-force Royal Casino reference over thousands of random positions (captures, builds, adds and trails), plus targeted tamper and hand-built rule-branch scenarios.
+- `src/ui/persistence.test.ts` — auto-save round-trip, corrupt/stale save cleanup, storage-failure fallback, and restoring a snapshot into a real boardgame.io client and continuing the match.
+
+`npm run verify` runs lint, the production build/type-check and all tests in one go.
+
+## Changing the rules
+
+Rule knowledge is deliberately centralised; if you change a value or scoring rule, update these in step:
+
+1. `cards.ts` — `handValue`, `tableValue`, `cardPoints`, `SCORE_POINTS` (and the asset mapping if a card id changes).
+2. `partitions.ts` / `legal.ts` — partition helpers, `validatePlay` and the legal-play generator must agree.
+3. `apply.ts` — table, hand, pile and sweep effects of a play.
+4. `hand.ts` — dealing, residue (`scoreHandWithResidue`), hand scoring, match end and the hand-over phase.
+5. `labels.ts` — option and log wording.
+6. `bot.ts` — heuristic weights and value-dependent assumptions (card multiplicities are derived from the deck).
+7. Persistence — if the saved shape of `CassinoState` changes, bump `SAVE_VERSION` (and the versioned `SAVE_KEY`) in `ui/persistence.ts` so old snapshots are discarded.
+8. Tests — update the independent reference in `exhaustive.test.ts` as well as the focused suites, then run `npm run verify`.
+9. Player-facing text — `RulesDialog.tsx` and this README.
+
+## Bot notes
+
+- The bot is a deterministic 1-ply heuristic: it generates legal candidate plays (every legal play on ordinary tables, the strongest bounded set on crowded ones), simulates each, and scores the resulting position. On the final play of a hand it uses the exact `scoreHandWithResidue` result.
+- Its evaluation values banked cards and sweeps, discounts loose table cards likely to be taken by the opponent, and weighs its own builds against the probability the opponent can steal them.
+- `buildBotView` exposes only the bot's own hand plus public information (table, both captured piles, sweeps, deck size and opponent hand size). The steal probability is a hypergeometric estimate from the unseen cards.
+- boardgame.io's built-in MCTS bot is intentionally not used because it can see hidden cards.
+- There is a single difficulty level. The bot runs in the browser: it waits 600–950 ms in open positions, about 220 ms when only one legal play exists, and 40 ms with `?fast`.
+
+## Assets and license
+
+- Card art is the public-domain **"Vector Playing Cards" v1.3** SVG deck by Byron Knoll, in `public/cards/` (52 faces plus `back.svg`).
+- Files were renamed to `<rank><suit>.svg` (tens use `T`, for example `TD.svg`), face cards use the illustrated versions, and every file was size-optimized with SVGO. `back.svg` comes from the MattCain/svg-playing-cards mirror.
+- Full provenance, checksums and the MIT notice for the back.svg repository are in [`public/cards/LICENSE.txt`](public/cards/LICENSE.txt).
+- Hand-lettered headings, buttons and labels use **Mali** by The Mali Project Authors (Cadson Demak), free under the SIL Open Font License 1.1. It is self-hosted in `public/fonts/` (`mali-400.woff2`, `mali-700.woff2`) with the license in [`public/fonts/OFL.txt`](public/fonts/OFL.txt), so the game needs no font CDN.
+- No license file is included for this project's own source code.
+
+## Known limitations and roadmap
+
+- **Local single-player only.** No online multiplayer, accounts or server; the boardgame.io client runs entirely in the browser.
+- **Local auto-save only.** The current match is saved in this browser's `localStorage` and restored after a reload; there is no cross-device or cloud sync, and clearing site data starts fresh.
+- **`npm audit` advisories.** `npm audit` reports advisories in boardgame.io's transitive server-side dependencies (koa, socket.io, ws, svelte and others). This app only uses boardgame.io's local client in the browser and never runs those server components.
+- **Scope.** Two players only, a standard French-suited deck, no rule variants, and one bot difficulty.
+- **Layout.** Designed desktop-first; it works on narrower screens by scrolling and wrapping.
+- **Possible next steps.** Online play via a boardgame.io server or Colyseus, stronger bots and difficulty levels, options for variants, and reusing the pure rules modules in the planned deckbuilder.
