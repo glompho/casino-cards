@@ -2,13 +2,15 @@
 
 A browser implementation of **Royal Casino** (Cassino), the classic two-player "fishing" card game with captures, builds and sweeps, played with a numerical value for every card. In hand: 2–10 pips, J 11, Q 12, K 13, A 14, 2♠ 15, 10♦ 16. On the table: A 1, 2♠ 2, 10♦ 10, everything else face value. A card you play keeps its in-hand value for the whole play; only once trailed does it become worth its table value. Play solo against a built-in bot; the first player to 21 points wins the match.
 
+**Play online:** <https://glompho.github.io/casino-cards/> — installable as an offline app on desktop and phones. Source: <https://github.com/glompho/casino-cards>.
+
 ## Features
 
 - Complete two-player Royal Casino rules: value-based captures (a played ace is 14, 2♠ 15, 10♦ 16; loose cards use table values), single and multiple builds with any cards (a played ace counts 14 in a build, not 1), adding to and raising builds up to 16, trailing, reservations, sweeps, the residue and hand scoring.
 - Solo play against a heuristic bot that only sees its own hand and public information.
-- A legal-play chooser: click a card in your hand and pick from the legal options, each with a plain-English description; the highlighted option previews the table cards it touches. On touch screens the first tap on an action only arms it (`tap again` or the clear **Play** button commits), so mis-taps don't cost a turn. Keyboard players can use `1`–`4` to pick a hand card, `Enter` to play the highlighted option and `Esc` to cancel. Hand cards with any non-trail play sit in a mustard frame, and capture counts list only the cards taken from the table (not the card played). The action area keeps a fixed height (a dashed slot when nothing is selected), so selecting and deselecting a card never shifts the table or hand.
+- A legal-play chooser: click or tap a card in your hand and pick from the legal options, each with a plain-English description; the highlighted option previews the table cards it touches. Hand cards with any non-trail play sit in a mustard frame, and capture counts list only the cards taken from the table (not the card played). On desktop the action area keeps a fixed height (a dashed slot when nothing is selected), so selecting and deselecting a card never shifts the table or hand.
 - Auto-save and resume: the current match is saved in `localStorage` after every move; reloading or returning to the tab restores the same table with a brief "Match restored" toast. "New game" starts fresh and replaces the save.
-- Forgiving controls: on phones, the action panel is a bottom-pinned sheet with stacked full-width action buttons, and each touch action arms on the first tap and commits on the second tap or the clear **Play** button. On desktop you can drag a hand card onto a table card to play the matching capture/build/add (or onto empty table space to trail), or use `1`–`4`, `Enter` and `Esc`; key badges and `Enter`/`Esc` hints appear only after keyboard input, and `?` opens a compact controls sheet. Leaving a match in progress asks before **New game** replaces it.
+- Forgiving controls on every input: on phones the action panel is a bottom-pinned sheet with stacked full-width actions, and the first tap arms an action while a second tap or the clear **Play** button commits it. On desktop you can drag a hand card onto a table card to play the matching capture/build/add (or onto empty table space to trail), or use `1`–`4` to pick a card, `Enter` to play the highlighted action and `Esc` to cancel; key badges and `Enter`/`Esc` hints appear only after keyboard input, and `?` opens a compact controls sheet. Starting a new game mid-match asks for confirmation.
 - Installable offline PWA: a web app manifest, home-screen icons and a generated service worker let the game be installed on a phone or desktop and replayed offline, including the auto-saved match.
 - Bot pacing: the bot waits a human-feeling 600–950 ms in open positions, only about 220 ms when it has a single legal play, and shows a little shuffling-card indicator while it thinks.
 - Scoring hints on every face-up card: aces, 10♦ and 2♠ carry a vermilion `+1` / `+2` badge, every spade carries a mustard `♠` badge (builds summarise their hidden cards with the same chips), and a small legend in the player dock explains both.
@@ -36,11 +38,11 @@ Append `?fast=1` to the URL (for example `http://localhost:5173/?fast=1`) to sho
 
 ## Deploying to GitHub Pages
 
-The game is a fully static site — no server-side code, API or database. `dist/` can be served by any static host, including GitHub Pages.
+This repository is already deployed at <https://glompho.github.io/casino-cards/> by the workflow below. The game is a fully static site — no server-side code, API or database — so `dist/` can be served by any static host.
 
 The included workflow (`.github/workflows/deploy.yml`) lints, tests, builds and deploys on every push to `main` or `master`:
 
-1. Create a GitHub repository (public on the free plan) and push this project to it.
+1. To deploy your own copy, create a public GitHub repository (public is required on the free plan) and push this project to it.
 2. In the repository, open **Settings → Pages** and set **Build and deployment → Source** to **GitHub Actions**.
 3. Push to `main` (or run the workflow manually from the **Actions** tab). The deploy job prints the published URL: `https://<owner>.github.io/<repo>/`.
 
@@ -82,6 +84,10 @@ Reference: [Pagat's Royal Casino](https://www.pagat.com/fishing/royal_casino.htm
 
 ```
 .github/workflows/deploy.yml  GitHub Actions: verify, build and deploy dist/ to Pages
+index.html               App shell, PWA/manifest meta tags and Vite entry point
+vite.config.ts           Vite/Vitest config, Pages base resolution, service-worker generator
+biome.json, tsconfig.json  Lint rules and strict TypeScript settings
+package.json             Scripts (dev, lint, test, build, verify) and dependencies
 public/cards/            53 card SVGs (52 faces + back.svg) and LICENSE.txt
 public/fonts/            Self-hosted Mali woff2 files and OFL.txt
 public/icons/            PWA icons (192, 512, maskable 512, apple-touch 180)

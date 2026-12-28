@@ -2,6 +2,12 @@
   "name": "casino-cards",
   "private": true,
   "version": "0.1.0",
+  "description": "Royal Casino (Cassino) card game against a heuristic bot, with a hand-printed UI, auto-save and offline PWA support.",
+  "homepage": "https://glompho.github.io/casino-cards/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/glompho/casino-cards.git"
+  },
   "type": "module",
   "engines": {
     "node": ">=20.19"
