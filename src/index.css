@@ -69,6 +69,22 @@ button:not(:disabled):active {
   filter: brightness(0.94);
 }
 
+/* Small keycap tags used by the keyboard hints and the controls sheet. */
+.keycap {
+  display: inline-grid;
+  min-width: 1.4rem;
+  place-items: center;
+  border: 2px solid var(--color-ink);
+  background-color: var(--color-cream);
+  padding: 0 0.3rem;
+  color: var(--color-ink);
+  font-family: var(--font-hand);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.1rem;
+  white-space: nowrap;
+}
+
 /* Bot thinking indicator: three little cards shuffling while it chooses. */
 @keyframes thinking-card {
   0%,
@@ -119,6 +135,12 @@ button:not(:disabled):active {
 
 .toast-pop {
   animation: toast-pop 180ms ease-out;
+}
+
+/* Outlines the table card currently under a dragged hand card. */
+.drop-hover {
+  outline: 4px solid var(--color-vermilion);
+  outline-offset: 1px;
 }
 
 @media (prefers-reduced-motion: reduce) {

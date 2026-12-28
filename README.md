@@ -8,6 +8,8 @@ A browser implementation of **Royal Casino** (Cassino), the classic two-player "
 - Solo play against a heuristic bot that only sees its own hand and public information.
 - A legal-play chooser: click a card in your hand and pick from the legal options, each with a plain-English description; the highlighted option previews the table cards it touches. On touch screens the first tap on an action only arms it (`tap again` or the clear **Play** button commits), so mis-taps don't cost a turn. Keyboard players can use `1`–`4` to pick a hand card, `Enter` to play the highlighted option and `Esc` to cancel. Hand cards with any non-trail play sit in a mustard frame, and capture counts list only the cards taken from the table (not the card played). The action area keeps a fixed height (a dashed slot when nothing is selected), so selecting and deselecting a card never shifts the table or hand.
 - Auto-save and resume: the current match is saved in `localStorage` after every move; reloading or returning to the tab restores the same table with a brief "Match restored" toast. "New game" starts fresh and replaces the save.
+- Forgiving controls: on phones, the action panel is a bottom-pinned sheet with stacked full-width action buttons, and each touch action arms on the first tap and commits on the second tap or the clear **Play** button. On desktop you can drag a hand card onto a table card to play the matching capture/build/add (or onto empty table space to trail), or use `1`–`4`, `Enter` and `Esc`; key badges and `Enter`/`Esc` hints appear only after keyboard input, and `?` opens a compact controls sheet. Leaving a match in progress asks before **New game** replaces it.
+- Installable offline PWA: a web app manifest, home-screen icons and a generated service worker let the game be installed on a phone or desktop and replayed offline, including the auto-saved match.
 - Bot pacing: the bot waits a human-feeling 600–950 ms in open positions, only about 220 ms when it has a single legal play, and shows a little shuffling-card indicator while it thinks.
 - Scoring hints on every face-up card: aces, 10♦ and 2♠ carry a vermilion `+1` / `+2` badge, every spade carries a mustard `♠` badge (builds summarise their hidden cards with the same chips), and a small legend in the player dock explains both.
 - Fast on crowded tables: option generation is bounded (up to 20 captures, 10 builds and 14 adds per hand card, strongest first) so a table piled with low cards cannot freeze the game.
@@ -47,6 +49,7 @@ Asset paths adapt automatically: `vite.config.ts` reads the repository name from
 - **Custom domain:** set a repository variable `VITE_BASE_PATH` to `/` (under **Settings → Secrets and variables → Actions → Variables**) and add the domain in Pages settings.
 - **Manual build for a project page:** set `VITE_BASE_PATH=/<repo>/` for the build, e.g. `VITE_BASE_PATH=/Casino-Cards/ npm run build` (PowerShell: `$env:VITE_BASE_PATH='/Casino-Cards/'; npm run build`), then publish the contents of `dist/` with your preferred static host or branch-based Pages setup.
 - Local `npm run dev`, `npm run build` and `npm run preview` keep using `/`; only the GitHub Actions build derives a repository subpath automatically.
+- The production build includes the generated `sw.js`, so the Pages site is installable and works offline after the first online visit; `npm run preview` is handy for testing that locally.
 
 ## How to play
 
@@ -80,6 +83,9 @@ Reference: [Pagat's Royal Casino](https://www.pagat.com/fishing/royal_casino.htm
 ```
 .github/workflows/deploy.yml  GitHub Actions: verify, build and deploy dist/ to Pages
 public/cards/            53 card SVGs (52 faces + back.svg) and LICENSE.txt
+public/fonts/            Self-hosted Mali woff2 files and OFL.txt
+public/icons/            PWA icons (192, 512, maskable 512, apple-touch 180)
+public/manifest.webmanifest  Installable web app manifest (relative URLs, any base path)
 src/
   App.tsx                Entry component: loading state, then the board
   main.tsx, index.css    React bootstrap; Tailwind CSS v4 and table/felt styles
@@ -97,13 +103,15 @@ src/
   ui/
     useGame.ts           Hook wrapping a local boardgame.io client, with auto-save/restore
     persistence.ts       Versioned localStorage save/load helpers and boardgame.io SYNC restore
-    Board.tsx            Table, hand, legal-play chooser, keyboard shortcuts, bot timer/toast
+    Board.tsx            Table, hand, legal-play chooser, drag-and-drop, keyboard shortcuts, bot timer/toast
     MetaLine.tsx         Dealer badge, pile/sweeps line and bot thinking indicator
-    TablePieces.tsx      Loose table cards and build placards
-    OptionButton.tsx     One action button in the legal-play chooser (touch arm/commit)
-    HandRow.tsx          The player's hand cards, selection frames and key hints
+    TablePieces.tsx      Loose table cards and build placards (with drop targets)
+    OptionButton.tsx     One action button in the legal-play chooser (touch arm/commit, key hints)
+    HandRow.tsx          The player's hand cards, selection frames, drag source and key badges
     CardView.tsx         PlayingCard and CardBack
-    Dialog.tsx           Shared modal shell for the rules and summary dialogs
+    Dialog.tsx           Shared modal shell for the dialogs
+    ControlsDialog.tsx   Compact controls and gestures cheat sheet (?)
+    NewGameDialog.tsx    "Start a new game?" confirmation guard
     RulesDialog.tsx      Full rules text
     SummaryDialog.tsx    Per-hand score table and match result
 ```
@@ -115,6 +123,8 @@ src/
 - **boardgame.io adapter.** `game.ts` is deliberately thin. It defines two phases: `play` (one `play` move per turn, ordered by `playOrder`) and `handOver` (where `nextHand` rotates the dealer and starts a fresh hand). A game-level `endIf` ends the match once `winner` is set at 21+.
 - **Client.** The local boardgame.io client is created without a `playerID`, so moves are attributed to whoever's turn it is: seat 0 is always you, seat 1 is the bot.
 - **Auto-save.** `useGame.ts` subscribes to the client and saves a compact snapshot (no undo/redo history or transient client fields) to `localStorage` after every update. On startup `persistence.ts` validates the snapshot, discards corrupt or stale saves, and loads it into a fresh client through boardgame.io's internal `SYNC` action (the same one its debug Save/Restore uses), so later moves continue from the saved table. Private browsing or a full storage quota simply falls back to an unsaved in-memory match.
+- **Input and layout.** On screens narrower than 640px the table area is the only scrolling region: the player dock, stacked action sheet and hand stay pinned to the bottom of the dynamic viewport. Desktop keeps the fixed-height horizontal chooser and adds drag-and-drop: `pointermove` hit-tests table cards (via `data-loose-id` / `data-build-id`) and resolves the first legal action touching the hovered target; dropping on empty table space trails, or opens the options when trailing is barred. Using the keyboard switches on subtle `1`–`4`, `Enter` and `Esc` keycaps, and any pointer input hides them again; `?` toggles `ControlsDialog`. **New game** opens `NewGameDialog` once a match has progress (or reaches hand-over), keeping "Keep playing" focused by default.
+- **PWA and offline.** `public/manifest.webmanifest` uses relative `start_url`, `scope` and icon paths so it works at `/` or a project subpath. The `serviceWorkerPlugin` in `vite.config.ts` runs on production builds: it scans `dist/` and writes `dist/sw.js` with that build's complete precache list (HTML, hashed assets, all cards, fonts, icons and manifest), then `main.tsx` registers `${BASE_URL}sw.js` only in production. The worker serves navigations network-first with a cached-shell fallback and all other same-origin requests cache-first (`ignoreVary`, because static hosts such as Vite preview send `Vary: Origin`), cleaning up only caches with its own `casino-cards-` prefix on activate. Development never registers a service worker.
 - **Bot turn.** When boardgame.io reports that seat 1 is active, `Board.tsx` builds a view with `buildBotView`, checks how many legal plays exist, waits a paced delay (about 220 ms for a forced move, 600–950 ms in open positions, 40 ms with `?fast`), chooses a play with `chooseBotPlay` (reusing the only legal play when there is just one) and submits it through `client.moves.play`. A small shuffling-card indicator plays in the opponent strip while it waits, and is disabled under `prefers-reduced-motion`.
 
 ## Testing
@@ -173,5 +183,6 @@ Rule knowledge is deliberately centralised; if you change a value or scoring rul
 - **Local auto-save only.** The current match is saved in this browser's `localStorage` and restored after a reload; there is no cross-device or cloud sync, and clearing site data starts fresh.
 - **`npm audit` advisories.** `npm audit` reports advisories in boardgame.io's transitive server-side dependencies (koa, socket.io, ws, svelte and others). This app only uses boardgame.io's local client in the browser and never runs those server components.
 - **Scope.** Two players only, a standard French-suited deck, no rule variants, and one bot difficulty.
-- **Layout.** Designed desktop-first; it works on narrower screens by scrolling and wrapping.
+- **Layout.** Designed desktop-first; on phones (<640px) the action sheet and hand are pinned to the bottom with the table scrolling above them, while small landscape phones (≥640px wide) still use the desktop layout and scroll the page.
+- **Offline scope.** The PWA works offline after one complete online visit (the service worker precaches the build on install). A hard refresh before the worker has installed, or clearing site data, needs the network again; there is no background sync.
 - **Possible next steps.** Online play via a boardgame.io server or Colyseus, stronger bots and difficulty levels, options for variants, and reusing the pure rules modules in the planned deckbuilder.

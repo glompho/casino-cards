@@ -9,15 +9,23 @@ _None._
 
 ## Ready to Implement
 
-_None._
+- Drag-and-drop play on desktop: drag a hand card onto the table, highlight every legal capture/build/add target as you drag, drop on a target to play that action, and drop on empty space to trail (or open the option list).
+- Mobile action sheet and sticky dock: on narrow screens show the selected card's actions as stacked full-width buttons instead of a sideways-scrolling strip, and pin the action panel and hand to the bottom of the viewport so there is no scrolling or reaching to play.
+- Contextual controls help: show subtle 1–4 badges on hand cards and Enter/Esc hints on actions when keyboard input is detected (hiding them for touch/mouse users), plus a ? button/shortcut that opens a compact controls and gestures cheat sheet.
+- Installable offline PWA: add a web app manifest, home-screen icons and a service worker so the game can be installed to a phone or desktop, launches without browser chrome, and works offline with saved matches.
+- New game guard: when a match is in progress, ask for confirmation before abandoning it (Keep playing / Start new game) so a stray tap near the header never wipes a saved game.
 
 ## Needs fleshing out
 
+- Even simple bot needs to not add the same value to a build someone has started. They would obviously capture
+- Expandable move history drawer: a scrollable plain-English log of every play in the match, grouped by hand, with tap-to-review highlights and a shortcut to reopen the last hand summary.
 - Pre-play outcome preview: hovering or focusing an option shows where every affected card ends up (hand card, captured cards, builds) with a light overlay; touch shows the same preview in the action slot.
 - Subtle sound and haptics with a mute toggle: soft card flick for play/trail, a snap for capture, a chime for a sweep, a quiet tick for invalid taps, and light vibration on capture/sweep on supported phones.
 
 ## Save for later
 
+- Display and accessibility settings: text size (normal/large), high-contrast ink option, a motion-reduction override, and non-colour cues (icons, shapes or labels) for scoring cards, spades and build ownership so nothing relies on colour alone.
+- Screen-reader and focus polish: polite live announcements for turn changes, bot plays, captures and hand scores, move focus into the action panel when a card is selected, and return focus to the hand after playing.
 - Animate cards moving between stock, table, hand and captured piles (FLIP-style transitions) so deals, plays, captures and sweeps visibly travel instead of snapping; respect prefers-reduced-motion.
 - Staggered deal choreography: deal cards one at a time with a quick flick and settle animation, and slide each new deal in from the stock instead of having all cards appear at once.
 - Score and pile feedback: animate pile, sweep and score counters with short count-ups, float a +N pop when points are captured or a hand is scored, and stamp or flash a sweep when the table is cleared.
@@ -25,7 +33,8 @@ _None._
 
 ## Don't implement
 
-_None._
+- Tap or hover any card for a values card: a clear tooltip/sheet showing its in-hand value and table value side by side, its point value and spade status, and why a build is single/multiple or reserved.
+- One-step Undo: an always-visible Undo button (and Ctrl/Cmd+Z) to take back your most recent play while it is still safe to do so, with a clear disabled state and a short confirmation flash when it succeeds.
 
 ## Archive / Implemented
 

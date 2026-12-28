@@ -4,12 +4,21 @@ import type { Build } from '../game/types';
 import { PlayingCard } from './CardView';
 
 /** A face-up loose table card. Highlighted cards sit in a solid mustard block. */
-export function LooseCard({ card, highlighted }: { card: Card; highlighted: boolean }) {
+export function LooseCard({
+  card,
+  highlighted,
+  dropHovered = false,
+}: {
+  card: Card;
+  highlighted: boolean;
+  dropHovered?: boolean;
+}) {
   return (
     <div
+      data-loose-id={card.id}
       className={`border-[3px] p-1 transition-transform duration-100 ${
         highlighted ? '-translate-y-1 border-ink bg-mustard' : 'border-transparent'
-      }`}
+      } ${dropHovered ? 'drop-hover' : ''}`}
     >
       <PlayingCard card={card} className="w-12 sm:w-14 lg:w-16" />
     </div>
@@ -21,10 +30,12 @@ export function BuildView({
   build,
   highlighted,
   isYours,
+  dropHovered = false,
 }: {
   build: Build;
   highlighted: boolean;
   isYours: boolean;
+  dropHovered?: boolean;
 }) {
   // Cards in a build overlap, so scoring cards and spades are summarised in a
   // chip row instead of on each hidden corner.
@@ -33,9 +44,10 @@ export function BuildView({
 
   return (
     <div
+      data-build-id={build.id}
       className={`border-[3px] p-1 transition-transform duration-100 ${
         highlighted ? '-translate-y-1 border-ink bg-mustard' : 'border-transparent'
-      }`}
+      } ${dropHovered ? 'drop-hover' : ''}`}
     >
       <div className="relative border-[3px] border-ink bg-cream px-1.5 pb-1.5 pt-5 sm:px-2 sm:pb-2">
         <div
