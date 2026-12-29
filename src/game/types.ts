@@ -111,6 +111,26 @@ export interface ActionLog {
   swept?: boolean;
 }
 
+/** One played turn in a hand's move log. */
+export interface MoveRecord extends ActionLog {
+  handNumber: number;
+  /** 1-based position of the move within its hand. */
+  moveNumber: number;
+}
+
+/** Archive of one hand, enough to replay it for move-history review. */
+export interface HandArchive {
+  handNumber: number;
+  dealer: PlayerId;
+  /** Full shuffled deck at the start of the hand (deal order). */
+  deck: Card[];
+  /** Match score before this hand started. */
+  startingMatchScore: Record<PlayerId, number>;
+  moves: MoveRecord[];
+  /** Set once the hand has been scored. */
+  summary: HandSummary | null;
+}
+
 /** Parts of the position that a single play reads and changes. */
 export interface CoreState {
   hands: Record<PlayerId, Card[]>;
@@ -131,6 +151,8 @@ export interface CassinoState extends CoreState {
   handNumber: number;
   matchScore: Record<PlayerId, number>;
   handHistory: HandSummary[];
+  /** Per-hand archives (deal order + moves), used by the history review. */
+  handArchive: HandArchive[];
   lastHand: HandSummary | null;
   lastAction: ActionLog | null;
   /** Short status note, e.g. "New deal — 4 cards each". */

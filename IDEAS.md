@@ -13,10 +13,7 @@ _None._
 
 ## Needs fleshing out
 
-- Even simple bot needs to not add the same value to a build someone has started. They would obviously capture
-- Expandable move history drawer: a scrollable plain-English log of every play in the match, grouped by hand, with tap-to-review highlights and a shortcut to reopen the last hand summary.
-- Pre-play outcome preview: hovering or focusing an option shows where every affected card ends up (hand card, captured cards, builds) with a light overlay; touch shows the same preview in the action slot.
-- Subtle sound and haptics with a mute toggle: soft card flick for play/trail, a snap for capture, a chime for a sweep, a quiet tick for invalid taps, and light vibration on capture/sweep on supported phones.
+_None._
 
 ## Save for later
 
@@ -31,6 +28,7 @@ _None._
 
 - Tap or hover any card for a values card: a clear tooltip/sheet showing its in-hand value and table value side by side, its point value and spade status, and why a build is single/multiple or reserved.
 - One-step Undo: an always-visible Undo button (and Ctrl/Cmd+Z) to take back your most recent play while it is still safe to do so, with a clear disabled state and a short confirmation flash when it succeeds.
+- Pre-play outcome preview (tried and removed): destination tags, hand-card cues and the action-slot outcome strip were overkill in play. Reverted to the simpler hover/arm highlight of the table cards an option touches.
 
 ## Archive / Implemented
 
@@ -43,3 +41,21 @@ _None._
 - Snappier input and keyboard shortcuts: immediate pressed/lifted states for cards and buttons, keys 1–4 to pick a hand card, Enter for the selected action and Esc to cancel, with a visible focus ring for keyboard play.
 - Smarter bot pacing: skip the full pause when the bot has only one legal play, vary the pause slightly so it feels human, and show a small thinking/shuffle animation during the wait.
 - Two-step forgiving play on touch: the first tap previews the outcome and the second tap (or a clear Play button) commits it, so mis-taps near the table never cost a turn.
+- Bot: never add a same-value group to a build the opponent started, nor start a new build of that same value.
+  Why: the opponent holds that value (reservation) and moves next, so they obviously capture the enlarged or new build. Keep raises (new value) allowed.
+  Plan (bot.ts chooseBotPlay): skip (a) rule-5.2 add candidates where target.lastAddedBy !== bot && action.value === target.value, and (b) build candidates where action.value matches any existing build with lastAddedBy !== bot. Fall back to the unfiltered list if filtering would leave no legal play. No change to buildBotView fairness.
+  Tests (bot.test.ts): opponent-owned 7-build + bot holding a 7 that could add → never chooses the add; opponent-owned 7-build + bot able to start another 7-build → never chooses that build either; a position where the only candidates are filtered still returns a legal play.
+  Decided: cover both adding to an opponent's build and starting a new same-value build.
+- Move history drawer (completed hands only, with full board replay): a scrollable plain-English log of every play in finished hands, grouped by hand, with full tap-to-review board replay and a shortcut to reopen the last hand summary.
+  Availability: review is locked while a hand is in play (no History button or shortcut during the hand; the last-action pill stays informational). Once a hand finishes (handOver) and at match end, History opens with all completed hands available; the current hand joins the archive when it finishes.
+  Data: archive each hand at deal time in G.handArchive: { handNumber, dealer, shuffledDeck (full 52-card order), startingMatchScore, moves: MoveRecord[] }, where MoveRecord = { handNumber, moveNumber, player, play, text, swept? }. Append moves in applyHandPlay; attach the HandSummary in finishHand; carry across startNextHand; reset on New game. Pure replayHand(archive) replays the stored deal with applyHandPlay to produce the exact full state after each move — both hands, table loose cards and builds, captured piles, sweeps, scores and notice. Frames are computed on demand, not stored. Bump SAVE_KEY and SAVE_VERSION to v2; validate handArchive on restore.
+  UI: History button in the header enabled once at least one hand is complete (also reachable from SummaryDialog); H shortcut when available. Right-side drawer on desktop, full-height sheet on phones. Sticky hand headers (Hand N · You X — Bot Y) with a "Hand summary" button reopening that HandSummary; rows show a labeled You/Bot chip, the sentence and a sweep tag.
+  Full review: tap/click/Enter a row to open a read-only board review of that play's reconstructed frame, with affected cards highlighted and destination labels — cards the played card captured, cards pulled into or raised within a build, resulting build value/multiple, sweep badge — and both hands shown face up. Prev/next controls step through the hand's plays; Back returns to the log at the same row. No playable controls in review. Focus moves into review and back to the row.
+  Shortcut: drawer-header "Last hand summary" reopens SummaryDialog for G.lastHand; SummaryDialog gets a read-only review mode for older hands (Close footer only); focus returns to the trigger on close.
+  Tests/docs: pure tests for archive append, per-hand grouping, replayHand frames matching live state after every move, persistence round-trip; README and ControlsDialog.
+- Subtle sound and haptics with a mute toggle: soft card flick for play/build/add/trail, snap for capture, chime for sweep, quiet tick for invalid taps; light vibration on capture/sweep on supported phones.
+  Sound (new ui/sound.ts, no audio files): Web Audio synthesis lazily unlocked on the first user gesture. Cues: ~50ms band-passed noise burst (flick), click + blip (snap, ~80ms), 2–3 ascending quiet notes for swept captures (chime, ~350ms), very low short blip (tick). Trigger from new G.lastAction values via a ref seeded with the current action so mount and restored matches stay silent; bot plays use the same cues at lower gain and no haptics.
+  Haptics: guarded navigator.vibrate; human capture [12]ms, human sweep [10, 30, 18]ms; none for bot turns or invalid taps.
+  Toggle: header "Sound & vibration" toggle (speaker icon, aria-pressed) plus optional M shortcut; persisted under a separate prefs key (casino-cards:prefs:v1 with { muted }) so New game and match-save version bumps keep it; storage errors ignored.
+  Default: sound on (subtle) and remembered across matches.
+  Tests/docs: pure cue-mapping and prefs tests; update README and ControlsDialog. Nothing added to public/, so PWA precache is unchanged.

@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { buildBotView, chooseBotPlay } from './bot';
+import { buildBotView, chooseBotPlay, giftsOpponentBuild } from './bot';
 import type { BotView } from './bot';
 import { createDeck } from './cards';
 import { createInitialState } from './hand';
 import { validatePlay } from './legal';
 import { bld, cs, tbl } from './testUtils';
+import type { Play } from './types';
 
 /* ------------------------------------------------------------------ */
 /* Bot                                                                  */
@@ -42,6 +43,67 @@ describe('bot', () => {
     const play = chooseBotPlay(view);
     expect(JSON.stringify(view)).toBe(before);
     expect(validatePlay('1', view.hand, view.table, play)).toBe(true);
+  });
+
+  it('never adds a same-value group to an opponent-started build', () => {
+    const view: BotView = {
+      botId: '1',
+      hand: cs('7C 7D 2S 9H'),
+      table: tbl('5C', [bld('b1', 7, false, '0', '3D 4C')]),
+      captured: { '0': [], '1': [] },
+      sweeps: { '0': 0, '1': 0 },
+      deckCount: 30,
+      opponentHandCount: 4,
+    };
+    const addPlay: Play = { cardId: '7C', action: { type: 'add', buildId: 'b1', loose: [], value: 7 } };
+    expect(giftsOpponentBuild(view, addPlay)).toBe(true);
+
+    const play = chooseBotPlay(view);
+    expect(play.action.type).toBe('capture');
+    expect(play.action.type === 'capture' && play.action.builds).toEqual(['b1']);
+  });
+
+  it('never starts a new build of a value the opponent already owns', () => {
+    const view: BotView = {
+      botId: '1',
+      hand: cs('7S 3C 4H 9D'),
+      table: tbl('4C 5C', [bld('b1', 7, false, '0', '2D 5D')]),
+      captured: { '0': [], '1': [] },
+      sweeps: { '0': 0, '1': 0 },
+      deckCount: 30,
+      opponentHandCount: 4,
+    };
+    const buildPlay: Play = { cardId: '3C', action: { type: 'build', loose: ['4C'], value: 7 } };
+    expect(giftsOpponentBuild(view, buildPlay)).toBe(true);
+
+    const play = chooseBotPlay(view);
+    expect(play.action.type).not.toBe('build');
+    expect(play.action.type).toBe('capture');
+  });
+
+  it('still allows raising an opponent build and adding to its own build', () => {
+    const raiseView: BotView = {
+      botId: '1',
+      hand: cs('5C QS 8H 9D'),
+      table: tbl('', [bld('b1', 7, false, '0', '3D 4C')]),
+      captured: { '0': [], '1': [] },
+      sweeps: { '0': 0, '1': 0 },
+      deckCount: 30,
+      opponentHandCount: 4,
+    };
+    const raise: Play = { cardId: '5C', action: { type: 'add', buildId: 'b1', loose: [], value: 12 } };
+    expect(giftsOpponentBuild(raiseView, raise)).toBe(false);
+
+    const ownView: BotView = {
+      ...raiseView,
+      table: tbl('', [bld('b1', 8, false, '1', '3D 5C')]),
+    };
+    const ownAdd: Play = { cardId: '8H', action: { type: 'add', buildId: 'b1', loose: [], value: 8 } };
+    expect(giftsOpponentBuild(ownView, ownAdd)).toBe(false);
+    const capture: Play = { cardId: '5C', action: { type: 'capture', loose: [], builds: ['b1'] } };
+    expect(giftsOpponentBuild(raiseView, capture)).toBe(false);
+    const trail: Play = { cardId: '9D', action: { type: 'trail' } };
+    expect(giftsOpponentBuild(raiseView, trail)).toBe(false);
   });
 
   it('buildView hides the deck order and the opponent hand', () => {

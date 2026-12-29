@@ -5,16 +5,28 @@ import { buildBotView, chooseBotPlay } from '../game/bot';
 import { describePlayOption } from '../game/labels';
 import { DEFAULT_PLAY_LIMITS, generateLegalPlaysLimited, playKey } from '../game/legal';
 import { BOT, HUMAN, TARGET_SCORE } from '../game/types';
-import type { Play, PlayerId } from '../game/types';
+import type { HandArchive, HandSummary, Play, PlayerId } from '../game/types';
 import { CardBack, PlayingCard } from './CardView';
 import { ControlsDialog } from './ControlsDialog';
 import { HandRow } from './HandRow';
+import { HistoryDialog } from './HistoryDialog';
 import { MetaLine } from './MetaLine';
 import { NewGameDialog } from './NewGameDialog';
 import { OptionButton } from './OptionButton';
 import { RulesDialog } from './RulesDialog';
 import { SummaryDialog } from './SummaryDialog';
 import { BuildView, LooseCard } from './TablePieces';
+import { manualActionError, matchingManualPlays, type ManualAction } from './manualPlays';
+import {
+  cueForAction,
+  loadPrefs,
+  playSound,
+  savePrefs,
+  setSoundMuted,
+  unlockSound,
+  vibrate,
+} from './sound';
+import type { PlayMode } from './sound';
 import type { GameClient, GameState } from './useGame';
 
 /** `?fast=1` shortens the bot's pause (handy for automated playtests). */
@@ -42,6 +54,7 @@ interface BoardProps {
   client: GameClient;
   restored: boolean;
   onNewGame: () => void;
+  onMenu: () => void;
 }
 
 interface Preview {
@@ -94,6 +107,37 @@ function targetsForPlays(plays: readonly Play[]): Preview {
 
 type DropZone = 'none' | 'loose' | 'build' | 'table';
 
+interface TableHit {
+  zone: DropZone;
+  looseId?: string;
+  buildId?: string;
+}
+
+/** Hit-test the table under a screen point (shared by drag-and-drop and manual selection). */
+function hitTable(x: number, y: number): TableHit {
+  const element = document.elementFromPoint(x, y);
+  const target = element?.closest<HTMLElement>('[data-loose-id], [data-build-id]');
+  if (target) {
+    const looseId = target.dataset.looseId;
+    const buildId = target.dataset.buildId;
+    return {
+      zone: looseId !== undefined ? 'loose' : 'build',
+      ...(looseId !== undefined ? { looseId } : {}),
+      ...(buildId !== undefined ? { buildId } : {}),
+    };
+  }
+  if (element?.closest('[data-drop-table]')) return { zone: 'table' };
+  return { zone: 'none' };
+}
+
+const EMPTY_CARD_IDS: ReadonlySet<string> = new Set();
+
+const MANUAL_ACTIONS: readonly { action: ManualAction; label: string; key: string }[] = [
+  { action: 'trail', label: 'Trail', key: 'T' },
+  { action: 'take', label: 'Take', key: 'K' },
+  { action: 'build', label: 'Build', key: 'B' },
+];
+
 interface CardDrag {
   cardId: string;
   x: number;
@@ -129,21 +173,20 @@ function playTouchesTarget(play: Play, looseId?: string, buildId?: string): bool
  * the option list); anything else cancels.
  */
 function resolveDrop(x: number, y: number, cardPlays: readonly Play[]) {
-  const element = document.elementFromPoint(x, y);
-  const target = element?.closest<HTMLElement>('[data-loose-id], [data-build-id]');
-  if (target) {
-    const looseId = target.dataset.looseId;
-    const buildId = target.dataset.buildId;
+  const hit = hitTable(x, y);
+  if (hit.zone === 'loose' || hit.zone === 'build') {
+    const looseId = hit.looseId;
+    const buildId = hit.buildId;
     const play = cardPlays.find(
       (p) => p.action.type !== 'trail' && playTouchesTarget(p, looseId, buildId),
     );
     return {
-      zone: (looseId !== undefined ? 'loose' : 'build') as DropZone,
+      zone: hit.zone,
       targetId: looseId ?? buildId,
       ...(play ? { play } : {}),
     };
   }
-  if (element?.closest('[data-drop-table]')) {
+  if (hit.zone === 'table') {
     const play = cardPlays.find((p) => p.action.type === 'trail');
     return { zone: 'table' as DropZone, ...(play ? { play } : {}) };
   }
@@ -154,7 +197,7 @@ function resolveDrop(x: number, y: number, cardPlays: readonly Play[]) {
 /* Board                                                                */
 /* ------------------------------------------------------------------ */
 
-export function Board({ state, client, restored, onNewGame }: BoardProps) {
+export function Board({ state, client, restored, onNewGame, onMenu }: BoardProps) {
   const { G, ctx } = state;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
@@ -166,6 +209,16 @@ export function Board({ state, client, restored, onNewGame }: BoardProps) {
   const [usingKeyboard, setUsingKeyboard] = useState(false);
   const [drag, setDrag] = useState<CardDrag | null>(null);
   const suppressClickRef = useRef(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [reviewSummary, setReviewSummary] = useState<HandSummary | null>(null);
+  const [playMode] = useState<PlayMode>(() => loadPrefs().playMode);
+  const manual = playMode === 'manual';
+  const [muted, setMuted] = useState<boolean>(() => loadPrefs().muted);
+  const [selectedLoose, setSelectedLoose] = useState<string[]>([]);
+  const [selectedBuilds, setSelectedBuilds] = useState<string[]>([]);
+  const [manualChoices, setManualChoices] = useState<Play[] | null>(null);
+  const [manualError, setManualError] = useState<string | null>(null);
+  const actionPointerRef = useRef('mouse');
 
   const gameOver = Boolean(ctx.gameover);
   const phase = ctx.phase;
@@ -174,7 +227,16 @@ export function Board({ state, client, restored, onNewGame }: BoardProps) {
 
   const yourTurn = inPlay && currentPlayer === HUMAN && !G.handComplete;
   const botTurn = inPlay && currentPlayer === BOT && !G.handComplete;
-  const summary = G.lastHand && (phase === 'handOver' || gameOver) ? G.lastHand : null;
+  const liveSummary = G.lastHand && (phase === 'handOver' || gameOver) ? G.lastHand : null;
+  const completedArchives = useMemo(
+    () =>
+      (G.handArchive ?? []).filter(
+        (archive): archive is HandArchive & { summary: HandSummary } => archive.summary !== null,
+      ),
+    [G.handArchive],
+  );
+  const historyAvailable = !inPlay && completedArchives.length > 0;
+  const lastCompletedSummary = liveSummary ?? completedArchives[completedArchives.length - 1]?.summary ?? null;
 
   /* --------------------------- input modality -------------------- */
   // Show keyboard hints (1–4 badges, Enter/Esc keycaps) only after the player
@@ -195,7 +257,7 @@ export function Board({ state, client, restored, onNewGame }: BoardProps) {
 
   // "?" opens or closes the compact controls cheat sheet.
   useEffect(() => {
-    if (rulesOpen || summary || confirmNewGame) return;
+    if (rulesOpen || liveSummary || confirmNewGame || historyOpen || reviewSummary) return;
     const onKeyDown = (e: KeyboardEvent) => {
       // "?" is Shift+/ on a US layout; accept both forms for other layouts and
       // for synthetic key events that report the unshifted key.
@@ -208,7 +270,78 @@ export function Board({ state, client, restored, onNewGame }: BoardProps) {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [rulesOpen, summary, confirmNewGame]);
+  }, [rulesOpen, liveSummary, confirmNewGame, historyOpen, reviewSummary]);
+
+  // Sound + vibration preference: applied immediately and persisted separately
+  // from the match save.
+  useEffect(() => {
+    setSoundMuted(muted);
+    savePrefs({ muted, playMode });
+  }, [muted, playMode]);
+
+  // Unlock Web Audio on the first user gesture (browser autoplay policies).
+  useEffect(() => {
+    const onGesture = () => unlockSound();
+    window.addEventListener('pointerdown', onGesture, { capture: true, passive: true });
+    window.addEventListener('keydown', onGesture, true);
+    return () => {
+      window.removeEventListener('pointerdown', onGesture, true);
+      window.removeEventListener('keydown', onGesture, true);
+    };
+  }, []);
+
+  // Play the matching cue when a new play lands. The ref starts at the current
+  // action so initial mounts and restored matches stay silent.
+  const lastActionRef = useRef(G.lastAction);
+  useEffect(() => {
+    if (G.lastAction === lastActionRef.current) return;
+    lastActionRef.current = G.lastAction;
+    const action = G.lastAction;
+    if (!action) return;
+    const cue = cueForAction(action);
+    if (cue) playSound(cue, action.player === BOT ? 0.55 : 1);
+    if (action.player === HUMAN) {
+      if (action.swept) vibrate([10, 30, 18]);
+      else if (action.play.action.type === 'capture') vibrate(12);
+    }
+  }, [G.lastAction]);
+
+  // M toggles sound and vibration anywhere outside text entry.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key !== 'm' && e.key !== 'M') return;
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      e.preventDefault();
+      setMuted((value) => !value);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  // H opens/closes move history once a hand is complete.
+  useEffect(() => {
+    if (!historyAvailable) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key !== 'h' && e.key !== 'H') return;
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (historyOpen) {
+        e.preventDefault();
+        setHistoryOpen(false);
+        return;
+      }
+      // A live hand summary at hand-over/match-end may be showing; H switches
+      // straight to the history drawer, and closing it brings the summary back.
+      if (rulesOpen || helpOpen || confirmNewGame || reviewSummary) return;
+      e.preventDefault();
+      setHistoryOpen(true);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [historyAvailable, historyOpen, rulesOpen, helpOpen, confirmNewGame, reviewSummary]);
 
   /* --------------------------- restored toast --------------------- */
   useEffect(() => {
@@ -263,6 +396,10 @@ export function Board({ state, client, restored, onNewGame }: BoardProps) {
     setSelectedId(null);
     setHoveredKey(null);
     setArmedKey(null);
+    setSelectedLoose([]);
+    setSelectedBuilds([]);
+    setManualChoices(null);
+    setManualError(null);
   }, [state._stateID]);
 
   const selectedCard = selectedId ? hand.find((c) => c.id === selectedId) : undefined;
@@ -283,16 +420,31 @@ export function Board({ state, client, restored, onNewGame }: BoardProps) {
     trailOptions[0];
   const highlightedKey = highlightedOption ? playKey(highlightedOption) : null;
   const armedOption = armedKey ? options.find((p) => playKey(p) === armedKey) : undefined;
+  const armedManualAction =
+    armedKey?.startsWith('manual:') ? (armedKey.slice('manual:'.length) as ManualAction) : null;
 
-  // While dragging a hand card, preview every table card any legal action of
-  // that card touches; otherwise preview the highlighted option.
-  const dragPlays = drag ? legalPlays.filter((p) => p.cardId === drag.cardId) : [];
-  const dragTargets = drag ? targetsForPlays(dragPlays) : null;
-  const preview = dragTargets ?? previewFor(highlightedOption);
+  const manualSelection = useMemo<Preview>(
+    () => ({ loose: new Set(selectedLoose), builds: new Set(selectedBuilds) }),
+    [selectedLoose, selectedBuilds],
+  );
+
+  // Guided mode: while dragging a hand card, preview every table card any legal
+  // action of that card touches; otherwise the highlighted option's targets.
+  // Manual mode shows only the player's own table selection.
+  const dragPlays = !manual && drag ? legalPlays.filter((p) => p.cardId === drag.cardId) : [];
+  const dragTargets = !manual && drag ? targetsForPlays(dragPlays) : null;
+  const preview = manual ? manualSelection : (dragTargets ?? previewFor(highlightedOption));
   const dragCard = drag ? hand.find((c) => c.id === drag.cardId) : undefined;
   let dragLabel: string | null = null;
   if (drag) {
-    if (drag.play) {
+    if (manual) {
+      dragLabel =
+        drag.zone === 'table'
+          ? 'Drop to trail'
+          : drag.zone !== 'none'
+            ? 'Drop to select'
+            : 'Drag onto the table';
+    } else if (drag.play) {
       dragLabel = `Drop to ${describePlayOption(drag.play, hand, G.table).verb}`;
     } else if (drag.zone === 'table') {
       dragLabel = 'Release to choose an action';
@@ -303,6 +455,13 @@ export function Board({ state, client, restored, onNewGame }: BoardProps) {
     }
   }
 
+  const clearManualState = () => {
+    setSelectedLoose([]);
+    setSelectedBuilds([]);
+    setManualChoices(null);
+    setManualError(null);
+  };
+
   const toggleCard = useCallback((id: string) => {
     setHoveredKey(null);
     setArmedKey(null);
@@ -311,6 +470,11 @@ export function Board({ state, client, restored, onNewGame }: BoardProps) {
 
   const handleCardToggle = (id: string) => {
     if (suppressClickRef.current) return;
+    if (!manual && yourTurn && !legalPlays.some((p) => p.cardId === id)) {
+      playSound('tick');
+      return;
+    }
+    clearManualState();
     toggleCard(id);
   };
 
@@ -319,6 +483,10 @@ export function Board({ state, client, restored, onNewGame }: BoardProps) {
       setSelectedId(null);
       setHoveredKey(null);
       setArmedKey(null);
+      setSelectedLoose([]);
+      setSelectedBuilds([]);
+      setManualChoices(null);
+      setManualError(null);
       setDrag(null);
       client.moves.play(play);
     },
@@ -336,15 +504,114 @@ export function Board({ state, client, restored, onNewGame }: BoardProps) {
     playCard(opt);
   };
 
+  /** Resolve a manual-mode attempt against the rules and either play or explain it. */
+  const attemptManualAction = useCallback(
+    (
+      action: ManualAction,
+      cardIdArg?: string,
+      looseArg?: readonly string[],
+      buildsArg?: readonly string[],
+    ) => {
+      const cardId = cardIdArg ?? selectedId;
+      if (!cardId) return;
+      const loose = looseArg ?? selectedLoose;
+      const builds = buildsArg ?? selectedBuilds;
+      const matches = matchingManualPlays(HUMAN, hand, G.table, cardId, action, loose, builds);
+      setArmedKey(null);
+      if (matches.length === 0) {
+        playSound('tick');
+        setManualChoices(null);
+        setManualError(manualActionError(HUMAN, G.table, action, loose, builds));
+        return;
+      }
+      if (matches.length === 1) {
+        playCard(matches[0]);
+        return;
+      }
+      setSelectedId(cardId);
+      setManualError(null);
+      setManualChoices(matches);
+    },
+    [selectedId, selectedLoose, selectedBuilds, hand, G.table, playCard],
+  );
+
+  const activateManualAction = (action: ManualAction) => {
+    const key = `manual:${action}`;
+    // Keep the forgiving two-tap commit on touch screens.
+    if (isTouchPointer(actionPointerRef.current) && armedKey !== key) {
+      setArmedKey(key);
+      setManualChoices(null);
+      setManualError(null);
+      return;
+    }
+    attemptManualAction(action);
+  };
+
+  const toggleLooseTarget = (id: string) => {
+    if (!manual || !yourTurn || !selectedId) return;
+    setArmedKey(null);
+    setManualChoices(null);
+    setManualError(null);
+    setSelectedLoose((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
+  };
+
+  const toggleBuildTarget = (id: string) => {
+    if (!manual || !yourTurn || !selectedId) return;
+    setArmedKey(null);
+    setManualChoices(null);
+    setManualError(null);
+    setSelectedBuilds((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
+  };
+
+  /** Manual drag-and-drop: dropping on a table card toggles it as a target; empty felt tries Trail. */
+  const handleManualDrop = (cardId: string, hit: TableHit) => {
+    setHoveredKey(null);
+    setArmedKey(null);
+    setManualChoices(null);
+    setManualError(null);
+    if (hit.zone === 'table') {
+      const matches = matchingManualPlays(HUMAN, hand, G.table, cardId, 'trail', [], []);
+      if (matches.length === 1) {
+        playCard(matches[0]);
+      } else {
+        playSound('tick');
+        setSelectedId(cardId);
+        setSelectedLoose([]);
+        setSelectedBuilds([]);
+        setManualError(manualActionError(HUMAN, G.table, 'trail', [], []));
+      }
+      return;
+    }
+    const targetId = hit.looseId ?? hit.buildId;
+    if (!targetId) return;
+    const sameCard = selectedId === cardId;
+    setSelectedId(cardId);
+    if (hit.zone === 'loose') {
+      if (!sameCard) {
+        setSelectedLoose([targetId]);
+        setSelectedBuilds([]);
+        return;
+      }
+      setSelectedLoose((cur) => (cur.includes(targetId) ? cur.filter((x) => x !== targetId) : [...cur, targetId]));
+    } else if (hit.zone === 'build') {
+      if (!sameCard) {
+        setSelectedBuilds([targetId]);
+        setSelectedLoose([]);
+        return;
+      }
+      setSelectedBuilds((cur) => (cur.includes(targetId) ? cur.filter((x) => x !== targetId) : [...cur, targetId]));
+    }
+  };
+
   /**
-   * Desktop drag-and-drop: dragging a non-touch hand card highlights every
-   * legal table target; dropping resolves to an action as described in
-   * resolveDrop. A plain click still selects/deselects the card.
+   * Desktop drag-and-drop. Guided mode highlights every legal target and drops
+   * straight into the matching play; manual mode never reveals legality and
+   * only selects the dropped-on table card (or tries Trail on empty felt).
    */
   const onCardPointerDown = (event: ReactPointerEvent<HTMLButtonElement>, cardId: string) => {
     if (!yourTurn || event.button !== 0 || event.pointerType === 'touch') return;
-    const cardPlays = legalPlays.filter((p) => p.cardId === cardId);
-    if (cardPlays.length === 0) return;
+    const cardPlays = manual ? [] : legalPlays.filter((p) => p.cardId === cardId);
+    if (!manual && cardPlays.length === 0) return;
 
     const startX = event.clientX;
     const startY = event.clientY;
@@ -361,6 +628,11 @@ export function Board({ state, client, restored, onNewGame }: BoardProps) {
         suppressClickRef.current = false;
       }, 0);
       if (cancelled) return;
+      if (manual) {
+        const hit = hitTable(up.clientX, up.clientY);
+        if (hit.zone !== 'none') handleManualDrop(cardId, hit);
+        return;
+      }
       const drop = resolveDrop(up.clientX, up.clientY, cardPlays);
       if (drop.play) {
         playCard(drop.play);
@@ -369,6 +641,8 @@ export function Board({ state, client, restored, onNewGame }: BoardProps) {
         setHoveredKey(null);
         setArmedKey(null);
         setSelectedId(cardId);
+      } else if (drop.zone !== 'none') {
+        playSound('tick');
       }
     };
 
@@ -382,8 +656,21 @@ export function Board({ state, client, restored, onNewGame }: BoardProps) {
           suppressClickRef.current = true;
         }
         move.preventDefault();
-        const drop = resolveDrop(move.clientX, move.clientY, cardPlays);
-        setDrag({ cardId, x: move.clientX, y: move.clientY, ...drop });
+        if (manual) {
+          const hit = hitTable(move.clientX, move.clientY);
+          setDrag({
+            cardId,
+            x: move.clientX,
+            y: move.clientY,
+            zone: hit.zone,
+            ...(hit.looseId !== undefined || hit.buildId !== undefined
+              ? { targetId: hit.looseId ?? hit.buildId }
+              : {}),
+          });
+        } else {
+          const drop = resolveDrop(move.clientX, move.clientY, cardPlays);
+          setDrag({ cardId, x: move.clientX, y: move.clientY, ...drop });
+        }
       },
       { signal: controller.signal },
     );
@@ -391,10 +678,17 @@ export function Board({ state, client, restored, onNewGame }: BoardProps) {
     window.addEventListener('pointercancel', (up) => finish(up, true), { signal: controller.signal });
   };
 
-  // Keyboard shortcuts: 1–4 pick a hand card, Enter plays the highlighted
-  // option, Esc cancels the selection. Dialogs own the keyboard while open.
+  // Keyboard shortcuts: 1–4 pick a hand card, Esc cancels the selection.
+  // Guided mode plays the highlighted option with Enter; manual mode tries
+  // Trail/Take/Build with T/K/B. Dialogs own the keyboard while open.
   useEffect(() => {
-    if (rulesOpen || summary || helpOpen || confirmNewGame) return;
+    if (rulesOpen || liveSummary || helpOpen || confirmNewGame || historyOpen || reviewSummary) return;
+    const resetManual = () => {
+      setSelectedLoose([]);
+      setSelectedBuilds([]);
+      setManualChoices(null);
+      setManualError(null);
+    };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       const target = e.target instanceof HTMLElement ? e.target : null;
@@ -406,6 +700,7 @@ export function Board({ state, client, restored, onNewGame }: BoardProps) {
         setSelectedId(null);
         setHoveredKey(null);
         setArmedKey(null);
+        resetManual();
         return;
       }
       if (!yourTurn) return;
@@ -414,9 +709,24 @@ export function Board({ state, client, restored, onNewGame }: BoardProps) {
         const card = hand[Number(e.key) - 1];
         if (!card) return;
         e.preventDefault();
+        if (!manual && !legalPlays.some((p) => p.cardId === card.id)) {
+          playSound('tick');
+          return;
+        }
         setHoveredKey(null);
         setArmedKey(null);
+        resetManual();
         setSelectedId((cur) => (cur === card.id ? null : card.id));
+        return;
+      }
+
+      if (manual) {
+        if (!selectedId) return;
+        const key = e.key.toLowerCase();
+        if (key === 't' || key === 'k' || key === 'b') {
+          e.preventDefault();
+          attemptManualAction(key === 't' ? 'trail' : key === 'k' ? 'take' : 'build');
+        }
         return;
       }
 
@@ -429,16 +739,37 @@ export function Board({ state, client, restored, onNewGame }: BoardProps) {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [rulesOpen, summary, helpOpen, confirmNewGame, yourTurn, hand, selectedId, highlightedOption, playCard]);
+  }, [
+    rulesOpen,
+    liveSummary,
+    helpOpen,
+    confirmNewGame,
+    historyOpen,
+    reviewSummary,
+    yourTurn,
+    hand,
+    legalPlays,
+    selectedId,
+    highlightedOption,
+    playCard,
+    manual,
+    attemptManualAction,
+  ]);
 
   const handleNewGame = useCallback(() => {
     setSelectedId(null);
     setHoveredKey(null);
     setArmedKey(null);
+    setSelectedLoose([]);
+    setSelectedBuilds([]);
+    setManualChoices(null);
+    setManualError(null);
     setDrag(null);
     setRulesOpen(false);
     setHelpOpen(false);
     setConfirmNewGame(false);
+    setHistoryOpen(false);
+    setReviewSummary(null);
     onNewGame();
   }, [onNewGame]);
 
@@ -457,9 +788,17 @@ export function Board({ state, client, restored, onNewGame }: BoardProps) {
     setSelectedId(null);
     setHoveredKey(null);
     setArmedKey(null);
+    setSelectedLoose([]);
+    setSelectedBuilds([]);
+    setManualChoices(null);
+    setManualError(null);
     setDrag(null);
+    setHistoryOpen(false);
+    setReviewSummary(null);
     client.moves.nextHand();
   };
+
+  const toggleMuted = useCallback(() => setMuted((value) => !value), []);
 
   /* ----------------------------- derived ------------------------- */
   const humanOwnsBuild = G.table.builds.some((b) => b.lastAddedBy === HUMAN);
@@ -539,6 +878,54 @@ export function Board({ state, client, restored, onNewGame }: BoardProps) {
           <div className="ml-auto flex items-center gap-1 sm:gap-2">
             <button
               type="button"
+              onClick={onMenu}
+              className="border-[3px] border-ink bg-cream px-1.5 py-1 font-hand text-sm font-bold leading-5 text-ink hover:bg-mustard sm:px-3"
+            >
+              Menu
+            </button>
+            <button
+              type="button"
+              onClick={toggleMuted}
+              aria-label="Sound & vibration"
+              aria-pressed={!muted}
+              aria-keyshortcuts="M"
+              title={muted ? 'Sound & vibration off (M)' : 'Sound & vibration on (M)'}
+              className="inline-grid place-items-center border-[3px] border-ink bg-cream px-1.5 py-1 leading-5 text-ink hover:bg-mustard"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+                className="h-4 w-4"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M4 9h3l4-3v12l-4-3H4z" />
+                {muted ? (
+                  <path d="M15.5 9l5 6M20.5 9l-5 6" />
+                ) : (
+                  <>
+                    <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+                    <path d="M18.5 6a8.5 8.5 0 0 1 0 12" />
+                  </>
+                )}
+              </svg>
+            </button>
+            {historyAvailable && (
+              <button
+                type="button"
+                onClick={() => setHistoryOpen(true)}
+                aria-keyshortcuts="H"
+                title="Move history (H)"
+                className="border-[3px] border-ink bg-cream px-1.5 py-1 font-hand text-sm font-bold leading-5 text-ink hover:bg-mustard sm:px-3"
+              >
+                History
+              </button>
+            )}
+            <button
+              type="button"
               onClick={() => setHelpOpen(true)}
               aria-label="Controls and shortcuts"
               aria-keyshortcuts="?"
@@ -610,10 +997,12 @@ export function Board({ state, client, restored, onNewGame }: BoardProps) {
             </div>
           </section>
 
-          {/* Table */}
+          {/* Table — compact fixed height on desktop (with internal scroll) so
+              incoming cards and builds never change the felt's height and shift
+              the rest of the board. */}
           <section
             data-drop-table=""
-            className="relative flex min-h-[150px] flex-1 flex-col items-center justify-center gap-3 border-4 border-ink bg-tableblue px-3 py-6 sm:gap-4 sm:px-6 sm:py-6"
+            className="relative flex min-h-[150px] flex-1 flex-col items-center gap-3 border-4 border-ink bg-tableblue px-3 py-6 sm:h-[15rem] sm:max-h-[15rem] sm:min-h-[15rem] sm:flex-none sm:gap-4 sm:overflow-y-auto sm:px-6 sm:py-4"
           >
             <div className="pointer-events-none absolute left-4 top-2.5 font-hand text-xs font-bold leading-none text-sky sm:text-sm">
               Hand {G.handNumber}
@@ -628,43 +1017,42 @@ export function Board({ state, client, restored, onNewGame }: BoardProps) {
             </div>
 
             {tableEmpty ? (
-              <div className="flex max-w-sm flex-col items-center gap-1.5 text-center">
+              <div className="my-auto flex max-w-sm flex-col items-center gap-1.5 text-center">
                 <p className="font-hand text-2xl font-bold leading-tight text-cream">The table is clear</p>
-                <p className="text-xs leading-relaxed text-sky">
-                  {lastAction?.swept
-                    ? 'That capture was a sweep. The next player trails a card to start again.'
-                    : 'Nothing to capture or build on — trail a card to start the table again.'}
-                </p>
+                {!manual && (
+                  <p className="text-xs leading-relaxed text-sky">
+                    {lastAction?.swept
+                      ? 'That capture was a sweep. The next player trails a card to start again.'
+                      : 'Nothing to capture or build on — trail a card to start the table again.'}
+                  </p>
+                )}
               </div>
             ) : (
-              <>
-                {G.table.loose.length > 0 && (
-                  <div className="flex max-w-full flex-wrap items-center justify-center gap-x-1 gap-y-2 sm:gap-x-2">
-                    {G.table.loose.map((c) => (
-                      <LooseCard
-                        key={c.id}
-                        card={c}
-                        highlighted={preview.loose.has(c.id)}
-                        dropHovered={Boolean(drag?.play && drag.zone === 'loose' && drag.targetId === c.id)}
-                      />
-                    ))}
-                  </div>
-                )}
-
-                {G.table.builds.length > 0 && (
-                  <div className="flex max-w-full flex-wrap items-start justify-center gap-x-2 gap-y-4 sm:gap-x-4">
-                    {G.table.builds.map((b) => (
-                      <BuildView
-                        key={b.id}
-                        build={b}
-                        highlighted={preview.builds.has(b.id)}
-                        isYours={b.lastAddedBy === HUMAN}
-                        dropHovered={Boolean(drag?.play && drag.zone === 'build' && drag.targetId === b.id)}
-                      />
-                    ))}
-                  </div>
-                )}
-              </>
+              <div className="my-auto flex max-w-full flex-wrap items-center justify-center gap-x-2 gap-y-4 sm:gap-x-3 sm:gap-y-5">
+                {G.table.loose.map((c) => (
+                  <LooseCard
+                    key={c.id}
+                    card={c}
+                    highlighted={preview.loose.has(c.id)}
+                    dropHovered={Boolean(drag?.play && drag.zone === 'loose' && drag.targetId === c.id)}
+                    onSelect={
+                      manual && yourTurn && selectedCard ? () => toggleLooseTarget(c.id) : undefined
+                    }
+                  />
+                ))}
+                {G.table.builds.map((b) => (
+                  <BuildView
+                    key={b.id}
+                    build={b}
+                    highlighted={preview.builds.has(b.id)}
+                    isYours={b.lastAddedBy === HUMAN}
+                    dropHovered={Boolean(drag?.play && drag.zone === 'build' && drag.targetId === b.id)}
+                    onSelect={
+                      manual && yourTurn && selectedCard ? () => toggleBuildTarget(b.id) : undefined
+                    }
+                  />
+                ))}
+              </div>
             )}
           </section>
 
@@ -733,7 +1121,7 @@ export function Board({ state, client, restored, onNewGame }: BoardProps) {
                     as…
                   </p>
                   <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-                    {legalResult.truncated && (
+                    {!manual && legalResult.truncated && (
                       <span
                         className="hidden text-[11px] leading-tight text-muted sm:inline"
                         title={`Crowded table: showing the strongest up to ${DEFAULT_PLAY_LIMITS.captures} captures, ${DEFAULT_PLAY_LIMITS.builds} builds and ${DEFAULT_PLAY_LIMITS.adds} adds per card.`}
@@ -741,16 +1129,25 @@ export function Board({ state, client, restored, onNewGame }: BoardProps) {
                         Crowded table — top options shown
                       </span>
                     )}
-                    {usingKeyboard && highlightedOption && (
+                    {!manual && usingKeyboard && highlightedOption && (
                       <span className="hidden text-[11px] leading-tight text-muted lg:inline">
                         Enter plays highlighted
                       </span>
                     )}
-                    {armedOption && (
+                    {(armedOption || armedManualAction) && (
                       <button
                         type="button"
-                        onClick={() => playCard(armedOption)}
-                        aria-label={`Play ${describePlayOption(armedOption, hand, G.table).verb}`}
+                        onClick={() => {
+                          if (armedManualAction) attemptManualAction(armedManualAction);
+                          else if (armedOption) playCard(armedOption);
+                        }}
+                        aria-label={
+                          armedManualAction
+                            ? `Play ${armedManualAction}`
+                            : armedOption
+                              ? `Play ${describePlayOption(armedOption, hand, G.table).verb}`
+                              : 'Play'
+                        }
                         className="border-2 border-ink bg-vermilion px-2.5 py-0.5 font-hand text-xs font-bold leading-5 text-cream hover:bg-mustard hover:text-ink"
                       >
                         Play
@@ -758,7 +1155,10 @@ export function Board({ state, client, restored, onNewGame }: BoardProps) {
                     )}
                     <button
                       type="button"
-                      onClick={() => toggleCard(selectedCard.id)}
+                      onClick={() => {
+                        clearManualState();
+                        toggleCard(selectedCard.id);
+                      }}
                       className="border-2 border-ink bg-cream px-2.5 py-0.5 font-hand text-xs font-bold leading-5 text-ink hover:bg-mustard"
                     >
                       Cancel
@@ -770,23 +1170,99 @@ export function Board({ state, client, restored, onNewGame }: BoardProps) {
                     </button>
                   </div>
                 </div>
-                <div className="option-sheet mt-2 flex max-h-[34dvh] min-h-0 flex-col gap-2 overflow-y-auto pr-0.5 sm:max-h-none sm:flex-1 sm:flex-row sm:items-start sm:gap-2 sm:overflow-visible sm:pr-0">
-                  {options.length === 0 && (
-                    <p className="text-sm text-muted">No legal plays with this card.</p>
-                  )}
-                  {/* Phones: stacked full-width buttons, real actions first and Trail last.
-                      Desktop: Trail is the fixed left anchor and actions stack from the right. */}
-                  {playOptions.length > 0 && (
-                    <div className="order-1 flex min-w-0 flex-1 justify-end sm:order-2">
-                      <div className="option-strip flex w-full min-w-0 flex-col gap-2 sm:w-auto sm:max-w-full sm:flex-row sm:overflow-x-auto sm:pb-1.5 sm:pl-1">
-                        {playOptions.map(renderOption)}
-                      </div>
+                {manual ? (
+                  <div className="option-sheet mt-2 flex max-h-[34dvh] min-h-0 flex-col gap-2 overflow-y-auto pr-0.5 sm:max-h-none sm:flex-1 sm:pr-0">
+                    <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
+                      {MANUAL_ACTIONS.map(({ action, label, key }) => {
+                        const keyName = `manual:${action}`;
+                        const armed = armedKey === keyName;
+                        return (
+                          <button
+                            key={action}
+                            type="button"
+                            onPointerDown={(e) => {
+                              actionPointerRef.current = e.pointerType || 'mouse';
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                actionPointerRef.current = 'keyboard';
+                              }
+                            }}
+                            onClick={() => activateManualAction(action)}
+                            className={`border-[3px] border-ink px-4 py-1.5 font-hand text-base font-bold leading-5 transition-colors sm:min-w-[6.5rem] ${
+                              armed
+                                ? 'bg-vermilion text-cream'
+                                : 'bg-cream text-ink hover:bg-mustard'
+                            }`}
+                          >
+                            {label}
+                            {armed && (
+                              <span className="ml-2 border-2 border-ink bg-cream px-1.5 py-0.5 font-hand text-[10px] font-bold leading-none text-ink">
+                                tap again
+                              </span>
+                            )}
+                            {usingKeyboard && (
+                              <span className="keycap ml-1.5 align-middle" aria-hidden="true">
+                                {key}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
                     </div>
-                  )}
-                  {trailOptions.length > 0 && (
-                    <div className="order-2 shrink-0 sm:order-1 sm:pb-1.5">{trailOptions.map(renderOption)}</div>
-                  )}
-                </div>
+                    {manualChoices ? (
+                      <div className="flex flex-wrap items-center justify-center gap-2">
+                        {manualChoices.map((opt) => {
+                          const text = describePlayOption(opt, hand, G.table);
+                          return (
+                            <button
+                              key={playKey(opt)}
+                              type="button"
+                              onClick={() => playCard(opt)}
+                              className="border-2 border-ink bg-cream px-2.5 py-1 font-hand text-sm font-bold leading-tight text-ink hover:bg-mustard"
+                            >
+                              {text.verb}{' '}
+                              <span className="font-sans text-xs font-normal text-muted">
+                                {text.detail}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : manualError ? (
+                      <p
+                        role="status"
+                        className="text-center font-hand text-sm font-bold leading-tight text-vermilion"
+                      >
+                        {manualError}
+                      </p>
+                    ) : (
+                      <p className="text-center text-xs leading-snug text-muted sm:text-left">
+                        Pick table cards, then choose Take or Build.
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <div className="option-sheet mt-2 flex max-h-[34dvh] min-h-0 flex-col gap-2 overflow-y-auto pr-0.5 sm:max-h-none sm:flex-1 sm:flex-row sm:items-start sm:gap-2 sm:overflow-visible sm:pr-0">
+                    {options.length === 0 && (
+                      <p className="text-sm text-muted">No legal plays with this card.</p>
+                    )}
+                    {/* Phones: stacked full-width buttons, real actions first and Trail last.
+                        Desktop: Trail is the fixed left anchor and actions stack from the right. */}
+                    {playOptions.length > 0 && (
+                      <div className="order-1 flex min-w-0 flex-1 justify-end sm:order-2">
+                        <div className="option-strip flex w-full min-w-0 flex-col gap-2 sm:w-auto sm:max-w-full sm:flex-row sm:overflow-x-auto sm:pb-1.5 sm:pl-1">
+                          {playOptions.map(renderOption)}
+                        </div>
+                      </div>
+                    )}
+                    {trailOptions.length > 0 && (
+                      <div className="order-2 shrink-0 sm:order-1 sm:pb-1.5">
+                        {trailOptions.map(renderOption)}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             ) : (
               <div className="flex min-h-[122px] flex-col items-center justify-center border-2 border-dashed border-muted px-4 text-center sm:h-full sm:min-h-0">
@@ -799,10 +1275,12 @@ export function Board({ state, client, restored, onNewGame }: BoardProps) {
                 </p>
                 {yourTurn && usingKeyboard && (
                   <p className="mt-1 hidden text-xs text-muted sm:block">
-                    1–4 pick a card · Enter plays highlighted · Esc cancels · ? controls
+                    {manual
+                      ? '1–4 pick a card · T trail · K take · B build · Esc cancels · ? controls'
+                      : '1–4 pick a card · Enter plays highlighted · Esc cancels · ? controls'}
                   </p>
                 )}
-                {yourTurn && humanOwnsBuild && (
+                {!manual && yourTurn && humanOwnsBuild && (
                   <p className="mt-1 text-xs text-muted">
                     You were the last to add to a build, so you can't trail this turn.
                   </p>
@@ -811,12 +1289,12 @@ export function Board({ state, client, restored, onNewGame }: BoardProps) {
             )}
           </div>
 
-          {/* Hand: mustard frame = has a non-trail play; vermilion frame = selected */}
+          {/* Hand: in guided mode a mustard frame marks a non-trail play; vermilion = selected */}
           <HandRow
             hand={hand}
             yourTurn={yourTurn}
             selectedId={selectedId}
-            actionableCardIds={actionableCardIds}
+            actionableCardIds={manual ? EMPTY_CARD_IDS : actionableCardIds}
             showKeyHints={usingKeyboard}
             onToggle={handleCardToggle}
             onCardPointerDown={onCardPointerDown}
@@ -854,7 +1332,7 @@ export function Board({ state, client, restored, onNewGame }: BoardProps) {
         </div>
       )}
 
-      <ControlsDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
+      <ControlsDialog open={helpOpen} onClose={() => setHelpOpen(false)} playMode={playMode} />
       <NewGameDialog
         open={confirmNewGame}
         onKeepPlaying={handleKeepPlaying}
@@ -862,12 +1340,35 @@ export function Board({ state, client, restored, onNewGame }: BoardProps) {
       />
       <RulesDialog open={rulesOpen} onClose={() => setRulesOpen(false)} />
 
-      {summary && (
+      {historyOpen && historyAvailable && (
+        <HistoryDialog
+          archives={completedArchives}
+          lastSummary={lastCompletedSummary}
+          onOpenSummary={(handSummary) => {
+            setHistoryOpen(false);
+            setReviewSummary(handSummary);
+          }}
+          onClose={() => setHistoryOpen(false)}
+        />
+      )}
+
+      {!historyOpen && reviewSummary && (
         <SummaryDialog
-          summary={summary}
+          summary={reviewSummary}
+          onCloseReview={() => {
+            setReviewSummary(null);
+            if (historyAvailable) setHistoryOpen(true);
+          }}
+        />
+      )}
+
+      {!historyOpen && !reviewSummary && liveSummary && (
+        <SummaryDialog
+          summary={liveSummary}
           gameOver={gameOver}
           onNextHand={handleNextHand}
           onNewGame={handleNewGame}
+          onOpenHistory={historyAvailable ? () => setHistoryOpen(true) : undefined}
         />
       )}
     </div>

@@ -7,8 +7,8 @@ import type { GameClient, GameState } from './useGame';
  * are then discarded instead of restored. The key is versioned as well so an
  * old blob never clashes with a future format.
  */
-export const SAVE_KEY = 'casino-cards:match:v1';
-const SAVE_VERSION = 1;
+export const SAVE_KEY = 'casino-cards:match:v2';
+const SAVE_VERSION = 2;
 
 export interface SavedMatchState {
   G: CassinoState;
@@ -51,6 +51,18 @@ function hasPlayerNumbers(record: unknown): boolean {
   return isRecord(record) && typeof record['0'] === 'number' && typeof record['1'] === 'number';
 }
 
+function isHandArchive(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value.handNumber === 'number' &&
+    typeof value.dealer === 'string' &&
+    Array.isArray(value.deck) &&
+    hasPlayerNumbers(value.startingMatchScore) &&
+    Array.isArray(value.moves) &&
+    (value.summary === null || isRecord(value.summary))
+  );
+}
+
 function isRestorableState(value: unknown): value is SavedMatchState {
   if (!isRecord(value) || !isRecord(value.G) || !isRecord(value.ctx) || !isRecord(value.plugins)) {
     return false;
@@ -60,6 +72,8 @@ function isRestorableState(value: unknown): value is SavedMatchState {
   return (
     Array.isArray(G.deck) &&
     Array.isArray(G.handHistory) &&
+    Array.isArray(G.handArchive) &&
+    G.handArchive.every(isHandArchive) &&
     Array.isArray(G.playOrder) &&
     typeof G.handNumber === 'number' &&
     typeof G.handComplete === 'boolean' &&

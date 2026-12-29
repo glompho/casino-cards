@@ -5,10 +5,17 @@ interface NewGameDialogProps {
   open: boolean;
   onKeepPlaying: () => void;
   onConfirm: () => void;
+  /** Label for the cancel/back button (defaults to Keep playing). */
+  keepLabel?: string;
 }
 
 /** Guard against abandoning a match that is already underway. */
-export function NewGameDialog({ open, onKeepPlaying, onConfirm }: NewGameDialogProps) {
+export function NewGameDialog({
+  open,
+  onKeepPlaying,
+  onConfirm,
+  keepLabel = 'Keep playing',
+}: NewGameDialogProps) {
   const keepRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -35,7 +42,7 @@ export function NewGameDialog({ open, onKeepPlaying, onConfirm }: NewGameDialogP
             onClick={onKeepPlaying}
             className="border-[3px] border-ink bg-cream px-4 py-2 font-hand text-base font-bold leading-5 text-ink hover:bg-mustard"
           >
-            Keep playing
+            {keepLabel}
           </button>
           <button
             type="button"

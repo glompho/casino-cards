@@ -138,6 +138,33 @@ function evaluate(view: BotView, after: CoreState, handEnds: boolean): number {
 }
 
 /**
+ * True when a play hands the opponent an obviously capturable build:
+ * - adding a same-value group to a build the opponent owns (rule 5.2), or
+ * - starting a new build whose value matches any opponent-owned build.
+ *
+ * Opponent-owned builds were started by a player who (by reservation) holds
+ * the matching card and moves next, so they will capture immediately. Raises
+ * stay allowed: the raiser needs the new value, which the old owner is not
+ * guaranteed to hold.
+ */
+export function giftsOpponentBuild(view: BotView, play: Play): boolean {
+  const action = play.action;
+  const opponentOwnsValue = (value: number) =>
+    view.table.builds.some((b) => b.lastAddedBy !== view.botId && b.value === value);
+  if (action.type === 'build') return opponentOwnsValue(action.value);
+  if (action.type === 'add') {
+    const target = view.table.builds.find((b) => b.id === action.buildId);
+    return (
+      target !== undefined &&
+      target.lastAddedBy !== view.botId &&
+      action.value === target.value &&
+      opponentOwnsValue(action.value)
+    );
+  }
+  return false;
+}
+
+/**
  * Pick a play for the bot. Deterministic, and fair: it reads only `view`.
  */
 export function chooseBotPlay(view: BotView): Play {
@@ -148,10 +175,15 @@ export function chooseBotPlay(view: BotView): Play {
 
   const bot = view.botId;
   const base = simulateCore(view);
-  let best = plays[0];
+
+  const filtered = plays.filter((play) => !giftsOpponentBuild(view, play));
+  // Defensive fallback: never leave the bot without a legal play.
+  const candidates = filtered.length > 0 ? filtered : plays;
+
+  let best = candidates[0];
   let bestScore = -Infinity;
 
-  for (const play of plays) {
+  for (const play of candidates) {
     const { core } = applyPlayCore(base, bot, play);
     const handEnds =
       core.hands[bot].length === 0 && view.opponentHandCount === 0 && view.deckCount === 0;

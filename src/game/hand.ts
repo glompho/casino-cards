@@ -14,7 +14,9 @@ import {
 import type {
   ActionLog,
   CassinoState,
+  HandArchive,
   HandSummary,
+  MoveRecord,
   Play,
   PlayerId,
   ScoreBreakdown,
@@ -116,6 +118,32 @@ function emptyPiles(): Record<PlayerId, Card[]> {
   return { '0': [], '1': [] };
 }
 
+/** Replace the archive entry for one hand, leaving the others untouched. */
+function updateArchive(
+  archives: readonly HandArchive[],
+  handNumber: number,
+  update: (archive: HandArchive) => HandArchive,
+): HandArchive[] {
+  return archives.map((archive) => (archive.handNumber === handNumber ? update(archive) : archive));
+}
+
+/** Start a fresh archive for a newly dealt hand. */
+function newArchive(
+  handNumber: number,
+  dealer: PlayerId,
+  shuffledDeck: readonly Card[],
+  startingMatchScore: Record<PlayerId, number>,
+): HandArchive {
+  return {
+    handNumber,
+    dealer,
+    deck: [...shuffledDeck],
+    startingMatchScore: { ...startingMatchScore },
+    moves: [],
+    summary: null,
+  };
+}
+
 /**
  * Close the current hand: the last player to capture takes any cards left on
  * the table (the residue, never a sweep), score the hand, update match totals
@@ -154,6 +182,7 @@ export function finishHand(G: CassinoState): CassinoState {
     matchScore: totals,
     lastHand: summary,
     handHistory: [...G.handHistory, summary],
+    handArchive: updateArchive(G.handArchive, G.handNumber, (archive) => ({ ...archive, summary })),
     handComplete: true,
     winner,
     notice: winner !== null ? 'Match complete' : `Hand ${G.handNumber} complete`,
@@ -174,7 +203,15 @@ export function applyHandPlay(G: CassinoState, player: PlayerId, play: Play): Ca
     text: describePlay(play, G.hands[player], G.table, subject),
     ...(swept ? { swept: true } : {}),
   };
-  let next: CassinoState = { ...G, ...core, lastAction: log, notice: null };
+  const handArchive = updateArchive(G.handArchive, G.handNumber, (archive) => {
+    const move: MoveRecord = {
+      ...log,
+      handNumber: G.handNumber,
+      moveNumber: archive.moves.length + 1,
+    };
+    return { ...archive, moves: [...archive.moves, move] };
+  });
+  let next: CassinoState = { ...G, ...core, lastAction: log, notice: null, handArchive };
 
   if (next.hands['0'].length === 0 && next.hands['1'].length === 0) {
     if (next.deck.length > 0) {
@@ -231,6 +268,7 @@ export function createInitialState(shuffledDeck: Card[], dealer: PlayerId = BOT)
     handNumber: 1,
     matchScore: emptyScore(),
     handHistory: [],
+    handArchive: [newArchive(1, dealer, shuffledDeck, emptyScore())],
     lastHand: null,
     lastAction: null,
     notice: leader === HUMAN ? 'You lead the first hand.' : 'Bot leads the first hand.',
@@ -257,6 +295,8 @@ export function startNextHand(G: CassinoState, shuffledDeck: Card[]): CassinoSta
     dealer,
     playOrder: [leader, dealer],
     handNumber,
+    handArchive: [...G.handArchive, newArchive(handNumber, dealer, shuffledDeck, G.matchScore)],
+    lastHand: null,
     lastAction: null,
     notice: leader === HUMAN ? `You lead hand ${handNumber}.` : `Bot leads hand ${handNumber}.`,
     handComplete: false,

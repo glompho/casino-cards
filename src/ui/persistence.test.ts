@@ -55,7 +55,7 @@ describe('match persistence', () => {
       savedAt: number;
       state: Record<string, unknown>;
     };
-    expect(raw.version).toBe(1);
+    expect(raw.version).toBe(2);
     expect(typeof raw.savedAt).toBe('number');
     expect(Object.keys(raw.state).sort()).toEqual(['G', '_redo', '_stateID', '_undo', 'ctx', 'plugins']);
 
@@ -74,6 +74,7 @@ describe('match persistence', () => {
       '{not json',
       JSON.stringify({ version: 99, state: {} }),
       JSON.stringify({ version: 1, state: { G: {}, ctx: {}, plugins: {}, _stateID: 1 } }),
+      JSON.stringify({ version: 2, state: { G: {}, ctx: {}, plugins: {}, _stateID: 1 } }),
     ];
     for (const raw of badSaves) {
       const { storage, map } = memoryStorage({ [SAVE_KEY]: raw });
