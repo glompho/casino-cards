@@ -133,13 +133,16 @@ export function RulesDialog({ open, onClose }: RulesDialogProps) {
                 14-group on a 14-build, and ace + loose ace makes a 15-group on a 15-build.
               </li>
               <li>
-                <em>Raise:</em> on a single build only, add the played card's in-hand value to the build's
-                value — an ace adds 14, 2♠ adds 15, 10♦ adds 16, a king 13, and so on — up to a maximum of 16.
-                Loose cards may join only as complete groups equal to the new value, and at most one existing
-                single build worth the new value may be folded in. A build that is already multiple can never
-                be raised or folded in. For example, a single 2-build + a king makes 15 (holding 2♠); a single
-                2-build + an ace makes 16 (holding 10♦). With nothing folded in the raised build stays single;
-                with anything folded in it becomes multiple.
+                <em>Raise:</em> on a single build <strong className="font-bold text-ink">owned by the
+                opponent</strong> only — you may never raise your own build — add the played card's in-hand
+                value to the build's value: an ace adds 14, 2♠ adds 15, 10♦ adds 16, a king 13, and so on, up
+                to a maximum of 16. You become the build's new owner. Loose cards may join only as complete
+                groups equal to the new value, and at most one existing single build worth the new value that
+                is not yours may be folded in. A build that is already multiple can never be raised or folded
+                in. For example, a single 2-build + a king makes 15 (holding 2♠); a single 2-build + an ace
+                makes 16 (holding 10♦). With nothing folded in the raised build stays single; with anything
+                folded in it becomes multiple. A build you own is a promise to capture it at its announced
+                value — you can add matching groups to it, but never turn it into a bigger build.
               </li>
             </ul>
           </li>

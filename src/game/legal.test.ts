@@ -528,6 +528,55 @@ describe('raising a single build (rule 5.1; played card adds its hand value, max
     expect(addKeys).toHaveLength(4);
     expect(addKeys).toContain('add|3S|b1|16|3C,KS|b2');
   });
+
+  it('never raises your own build and never folds one of your own builds in', () => {
+    // Player 0 owns a single 13-build. Holding 2♣ (value 2) and 2♠ (value 15)
+    // would raise it to 15, but you may not raise your own build.
+    const own13 = tbl('', [bld('b13', 13, false, '0', '10C 3D')]);
+    const hand = '2C 2S 9D';
+    const ownRaise = { cardId: '2C', action: { type: 'add' as const, buildId: 'b13', loose: [], value: 15 } };
+    expect(hasPlay(hand, own13, ownRaise, '0')).toBe(false);
+    expect(validatePlay('0', cs(hand), own13, ownRaise)).toBe(false);
+    expect(acts(playsFor(hand, own13, '0'), 'add').filter((p) => p.cardId === '2C')).toHaveLength(0);
+    // The opponent may raise it, taking ownership.
+    expect(hasPlay(hand, own13, ownRaise, '1')).toBe(true);
+
+    // Adding a matching group at the same value to your own build (making it
+    // multiple) stays legal: a king adds a second 13-group to a 13-build.
+    const hand2 = 'KC KS 4H';
+    expect(hasPlay(hand2, own13, { cardId: 'KC', action: { type: 'add', buildId: 'b13', loose: [], value: 13 } }, '0')).toBe(
+      true,
+    );
+
+    // Raising an opponent's 2-build with a queen (12) to 14 may fold in a
+    // single 14-build, but not one you own.
+    const t: TableState = {
+      loose: [],
+      builds: [
+        bld('b2', 2, false, '1', '2H'),
+        bld('your14', 14, false, '0', 'QC 2D'),
+        bld('their14', 14, false, '1', 'JD 3C'),
+      ],
+    };
+    const raiseHand = 'QH AS 4C';
+    expect(
+      hasPlay(raiseHand, t, { cardId: 'QH', action: { type: 'add', buildId: 'b2', loose: [], foldedBuildId: 'their14', value: 14 } }, '0'),
+    ).toBe(true);
+    expect(
+      hasPlay(raiseHand, t, { cardId: 'QH', action: { type: 'add', buildId: 'b2', loose: [], foldedBuildId: 'your14', value: 14 } }, '0'),
+    ).toBe(false);
+    expect(
+      validatePlay('0', cs(raiseHand), t, {
+        cardId: 'QH',
+        action: { type: 'add', buildId: 'b2', loose: [], foldedBuildId: 'your14', value: 14 },
+      }),
+    ).toBe(false);
+    const adds = acts(playsFor(raiseHand, t, '0'), 'add').filter(
+      (p) => p.cardId === 'QH' && p.action.type === 'add' && p.action.buildId === 'b2',
+    );
+    expect(adds.some((p) => p.action.type === 'add' && p.action.foldedBuildId === 'your14')).toBe(false);
+    expect(adds.some((p) => p.action.type === 'add' && p.action.foldedBuildId === 'their14')).toBe(true);
+  });
 });
 
 /* ------------------------------------------------------------------ */

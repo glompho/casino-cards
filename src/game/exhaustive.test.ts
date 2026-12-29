@@ -200,14 +200,19 @@ function referenceLegalPlays(player: PlayerId, hand: readonly Card[], table: Tab
         });
       }
 
-      // Case value > target.value: raise single build by handValue(P).
-      if (!target.multiple) {
+      // Case value > target.value: raise a single opponent-owned build by
+      // handValue(P). Own builds cannot be raised or folded in.
+      if (!target.multiple && target.lastAddedBy !== player) {
         const newValue = target.value + playedValue;
         if (newValue > target.value && newValue <= 16) {
           const foldOptions: (Build | undefined)[] = [
             undefined,
             ...table.builds.filter(
-              (b) => b.id !== target.id && !b.multiple && b.value === newValue,
+              (b) =>
+                b.id !== target.id &&
+                b.lastAddedBy !== player &&
+                !b.multiple &&
+                b.value === newValue,
             ),
           ];
           for (const looseSel of looseSubsets) {
@@ -365,10 +370,15 @@ function referenceValidatePlay(
       if (value < target.value) return false;
 
       if (target.multiple) return false;
+      // Only the opponent may raise a single build, and only non-own builds
+      // may be folded into it.
+      if (target.lastAddedBy === player) return false;
       const newValue = target.value + refHandValue(card);
       if (value !== newValue || newValue > 16) return false;
       if (extra.length > 0 && !refPartitionLoose(extra, newValue)) return false;
-      if (folded && (folded.multiple || folded.value !== newValue)) return false;
+      if (folded && (folded.multiple || folded.value !== newValue || folded.lastAddedBy === player)) {
+        return false;
+      }
       const updated: Build = {
         ...target,
         cards: [...target.cards, card, ...extra, ...(folded ? folded.cards : [])],
@@ -1832,6 +1842,58 @@ describe('exhaustive audit of generateLegalPlays / validatePlay', () => {
         },
         { cardId: 'QH', action: { type: 'add', buildId: 't2', loose: [], foldedBuildId: 'f13', value: 14 } },
         false,
+      );
+      check(
+        'raise own single build forbidden even with the new reserve card',
+        '0',
+        [card('2C'), card('2S')],
+        { loose: [], builds: [build('own13', [card('KS')], 13, false, '0')] },
+        { cardId: '2C', action: { type: 'add', buildId: 'own13', loose: [], value: 15 } },
+        false,
+      );
+      check(
+        'opponent may raise the same single build',
+        '1',
+        [card('2C'), card('2S')],
+        { loose: [], builds: [build('own13', [card('KS')], 13, false, '0')] },
+        { cardId: '2C', action: { type: 'add', buildId: 'own13', loose: [], value: 15 } },
+        true,
+      );
+      check(
+        'add matching group to own build at the same value stays legal',
+        '0',
+        [card('KC'), card('KS')],
+        { loose: [], builds: [build('own13', [card('QH'), card('AD')], 13, false, '0')] },
+        { cardId: 'KC', action: { type: 'add', buildId: 'own13', loose: [], value: 13 } },
+        true,
+      );
+      check(
+        'raise opponent 2-build to 14 may not fold in your own 14-build',
+        '0',
+        [card('QH'), card('AS')],
+        {
+          loose: [],
+          builds: [
+            build('t2', [card('2C')], 2, false, '1'),
+            build('own14', [card('KH'), card('4D')], 14, false, '0'),
+          ],
+        },
+        { cardId: 'QH', action: { type: 'add', buildId: 't2', loose: [], foldedBuildId: 'own14', value: 14 } },
+        false,
+      );
+      check(
+        'raise opponent 2-build to 14 may fold in the opponent 14-build',
+        '0',
+        [card('QH'), card('AS')],
+        {
+          loose: [],
+          builds: [
+            build('t2', [card('2C')], 2, false, '1'),
+            build('their14', [card('KH'), card('4D')], 14, false, '1'),
+          ],
+        },
+        { cardId: 'QH', action: { type: 'add', buildId: 't2', loose: [], foldedBuildId: 'their14', value: 14 } },
+        true,
       );
     }
 

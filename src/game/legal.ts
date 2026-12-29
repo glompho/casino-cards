@@ -149,13 +149,17 @@ export function validatePlay(player: PlayerId, hand: readonly Card[], table: Tab
 
       if (value < target.value) return false;
 
-      // Raise a single build by the played card's hand value (ace adds 14,
-      // 2♠ adds 15, 10♦ adds 16), to at most 16.
+      // Raise a single build owned by the opponent by the played card's hand
+      // value (ace adds 14, 2♠ adds 15, 10♦ adds 16), to at most 16. You may
+      // not raise your own build, and you may not fold another own build in.
+      if (target.lastAddedBy === player) return false;
       if (target.multiple) return false;
       const newValue = target.value + handValue(played);
       if (value !== newValue || newValue > MAX_VALUE) return false;
       if (extra.length > 0 && !canPartition(extra, newValue)) return false;
-      if (folded && (folded.multiple || folded.value !== newValue)) return false;
+      if (folded && (folded.multiple || folded.value !== newValue || folded.lastAddedBy === player)) {
+        return false;
+      }
       const cards = [...target.cards, played, ...extra, ...(folded ? folded.cards : [])];
       const updated: Build = {
         ...target,
@@ -356,9 +360,10 @@ function collectLegalPlays(
     if (limits.adds > 0) {
       let count = 0;
       outerAdd: for (const target of table.builds) {
-        // 5.1 — raise a single build by the played card's hand value (ace 14,
-        // 2♠ 15, 10♦ 16), up to a maximum of 16.
-        if (!target.multiple) {
+        // 5.1 — raise a single opponent-owned build by the played card's hand
+        // value (ace 14, 2♠ 15, 10♦ 16), up to a maximum of 16. Your own builds
+        // can never be raised, and your own builds can never be folded in.
+        if (!target.multiple && target.lastAddedBy !== player) {
           const newValue = target.value + playedValue;
           if (newValue <= MAX_VALUE && heldAfter.has(newValue)) {
             const looseChoices = unionCollections(
@@ -367,7 +372,8 @@ function collectLegalPlays(
               capped ? Math.max(1, limits.adds - count + 2) : Infinity,
             );
             const foldables = table.builds.filter(
-              (f) => f.id !== target.id && !f.multiple && f.value === newValue,
+              (f) =>
+                f.id !== target.id && f.lastAddedBy !== player && !f.multiple && f.value === newValue,
             );
             const foldChoices: (string | undefined)[] = [undefined, ...foldables.map((f) => f.id)];
             for (const foldId of foldChoices) {

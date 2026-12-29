@@ -56,9 +56,12 @@ export type PlayAction =
        * Add the played card to an existing build.
        * - `value === build.value`: add the played card (plus loose cards) as new
        *   group(s) of the same value (rule 5.2); the build becomes multiple.
-       * - `value > build.value`: raise a single build to `value` = old value +
-       *   played card, optionally folding in loose groups equal to `value` and at
-       *   most one existing single build of that value (rule 5.1).
+       *   This is legal on any build, including your own.
+       * - `value > build.value`: raise a single build owned by the opponent to
+       *   `value` = old value + played card, optionally folding in loose groups
+       *   equal to `value` and at most one existing single build of that value
+       *   that you do not own (rule 5.1). You may never raise your own build or
+       *   fold one of your own builds in.
        */
       type: 'add';
       buildId: string;
